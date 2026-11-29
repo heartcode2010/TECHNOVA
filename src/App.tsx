@@ -154,3 +154,6 @@ function FixItTool() {
   };
   return <div className="tn-tool-panel"><label>CHOOSE THE AFFECTED SYSTEM</label><select value={kind} onChange={e=>{setKind(e.target.value);setChecks([])}}>{Object.keys(data).map(k=><option key={k}>{k}</option>)}</select><div className="tn-checklist">{data[kind].map((s,i)=><label key={s}><input type="checkbox" checked={checks.includes(s)} onChange={e=>setChecks(prev=>e.target.checked?[...prev,s]:prev.filter(x=>x!==s))}/><span><b>STEP 0{i+1}</b>{s}</span></label>)}</div><div className="tn-panel-bottom"><span>{checks.length} of {data[kind].length} checks completed</span><button className="tn-secondary" onClick={()=>setChecks([])}>Reset checklist</button></div><div className="tn-safety-note"><LockKeyhole size={16}/><span>Stop if a step risks deleting files, changing security settings or exposing credentials. Back up first and seek qualified help for hardware or account recovery.</span></div></div>;
 }
+
+
+export default App;
