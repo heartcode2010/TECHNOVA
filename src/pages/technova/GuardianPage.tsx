@@ -8,12 +8,21 @@ import {
   CheckCircle2,
   Globe,
   ShieldAlert,
+  Download,
+  Printer,
+  Webhook,
+  Trash2,
+  Share2,
+  ExternalLink,
+  Copy,
+  Check,
 } from 'lucide-react';
 import Header from '../../components/Header';
 import Footer from '../../components/Footer';
 import TechTabs from '../../components/TechTabs';
 import api from '../../services/api';
 import { useAuthStore } from '../../store/authStore';
+import { consumeHandoff, downloadCsv, recordActivityEvent } from '../../utils/platformState';
 
 type GuardianTab = 'guardian' | 'sos' | 'trustcheck';
 
@@ -93,6 +102,34 @@ export const GuardianPage: React.FC<{ initialTab?: GuardianTab }> = ({ initialTa
     limitations: string;
   } | null>(null);
 
+  // Webhook Alert Hooks
+  const [webhooks, setWebhooks] = useState<Array<{
+    id: string;
+    label: string;
+    webhook_url: string;
+    tls_warn_days: number;
+    last_triggered_at: string | null;
+    last_status: string | null;
+  }>>([]);
+  const [hookLabel, setHookLabel] = useState('');
+  const [hookUrl, setHookUrl] = useState('');
+  const [hookTlsDays, setHookTlsDays] = useState('14');
+
+  // Public Status Pages (/status/:slug)
+  const [statusPages, setStatusPages] = useState<Array<{
+    id: string;
+    slug: string;
+    title: string;
+    description: string;
+    monitorIds: string[];
+    updatedAt: string;
+  }>>([]);
+  const [spSlug, setSpSlug] = useState('');
+  const [spTitle, setSpTitle] = useState('');
+  const [spDesc, setSpDesc] = useState('');
+  const [spMonitorIds, setSpMonitorIds] = useState<string[]>([]);
+  const [spCopiedSlug, setSpCopiedSlug] = useState('');
+
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState('');
 
@@ -106,12 +143,35 @@ export const GuardianPage: React.FC<{ initialTab?: GuardianTab }> = ({ initialTa
         .get('/eco/sos/incidents')
         .then((r) => setIncidents(r.data.incidents || []))
         .catch(() => {});
+      api
+        .get('/eco/platform/guardian/webhooks')
+        .then((r) => setWebhooks(r.data.webhooks || []))
+        .catch(() => {});
+      api
+        .get('/eco/status-pages/mine')
+        .then((r) => setStatusPages(r.data.pages || []))
+        .catch(() => {});
     }
   };
 
   useEffect(() => {
     loadGuardianData();
   }, [user]);
+
+  useEffect(() => {
+    const prefill = consumeHandoff<{ query?: string }>('trustcheck_prefill');
+    if (prefill?.query) {
+      setTrustQuery(prefill.query);
+      setActiveTab('trustcheck');
+    }
+    const sosPrefill = consumeHandoff<{ title?: string; asset?: string; summary?: string }>('sos_prefill');
+    if (sosPrefill) {
+      if (sosPrefill.title) setSosTitle(sosPrefill.title);
+      if (sosPrefill.asset) setSosAsset(sosPrefill.asset);
+      if (sosPrefill.summary) setSosSummary(sosPrefill.summary);
+      setActiveTab('sos');
+    }
+  }, []);
 
   useEffect(() => {
     const q = searchParams.get('tab') as GuardianTab | null;
@@ -198,6 +258,126 @@ export const GuardianPage: React.FC<{ initialTab?: GuardianTab }> = ({ initialTa
     } finally {
       setTrustLoading(false);
     }
+  };
+
+  const escalateToSos = (asset: string, detail: string) => {
+    setSosType('website_defacement');
+    setSosSeverity('high');
+    setSosTitle(`Availability / TLS issue on ${asset}`);
+    setSosAsset(asset);
+    setSosSummary(detail);
+    switchTab('sos');
+    recordActivityEvent({
+      category: 'security',
+      title: `Escalated ${asset} to TECHNOVA SOS`,
+      detail,
+      route: '/guardian?tab=sos',
+      severity: 'warning',
+    });
+  };
+
+  const handleExportMonitorsCsv = () => {
+    downloadCsv(
+      `guardian-monitors-${new Date().toISOString().slice(0, 10)}.csv`,
+      ['Label', 'URL', 'Status', 'HTTP Code', 'Latency (ms)', 'TLS Days Left', 'TLS Issuer', 'Last Checked'],
+      monitors.map((m) => [
+        m.label,
+        m.target_url,
+        m.last_status,
+        m.last_http_code ?? '',
+        m.last_latency_ms ?? '',
+        m.tls_days_left ?? '',
+        m.tls_issuer ?? '',
+        m.last_checked_at ?? '',
+      ])
+    );
+  };
+
+  const handleSaveWebhook = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErr('');
+    setMsg('');
+    try {
+      await api.post('/eco/platform/guardian/webhooks', {
+        label: hookLabel || 'Guardian Alert Hook',
+        webhookUrl: hookUrl,
+        tlsWarnDays: Number(hookTlsDays) || 14,
+      });
+      setHookLabel('');
+      setHookUrl('');
+      setMsg('Guardian alert webhook saved with SSRF protection.');
+      loadGuardianData();
+    } catch (error: any) {
+      setErr(error?.response?.data?.message || 'Sign in and enter a valid public HTTPS webhook URL.');
+    }
+  };
+
+  const handleTestWebhook = async (id: string) => {
+    setErr('');
+    setMsg('');
+    try {
+      const res = await api.post(`/eco/platform/guardian/webhooks/${id}/test`);
+      setMsg(res.data.delivered ? `Webhook test delivered (${res.data.statusText}).` : `Webhook responded with ${res.data.statusText}.`);
+      loadGuardianData();
+    } catch (error: any) {
+      setErr(error?.response?.data?.message || 'Webhook test failed or destination was blocked.');
+    }
+  };
+
+  const handleDeleteWebhook = async (id: string) => {
+    try {
+      await api.delete(`/eco/platform/guardian/webhooks/${id}`);
+      setWebhooks((prev) => prev.filter((w) => w.id !== id));
+    } catch {
+      // ignore
+    }
+  };
+
+  const toggleStatusMonitor = (id: string) => {
+    setSpMonitorIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const handleSaveStatusPage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErr('');
+    setMsg('');
+    if (!user) {
+      setErr('Sign in to publish a shareable public status page.');
+      return;
+    }
+    try {
+      const res = await api.post('/eco/status-pages', {
+        slug: spSlug,
+        title: spTitle,
+        description: spDesc,
+        monitorIds: spMonitorIds,
+      });
+      setMsg(`Public status page published at /status/${res.data.page?.slug || spSlug}.`);
+      setSpSlug('');
+      setSpTitle('');
+      setSpDesc('');
+      setSpMonitorIds([]);
+      loadGuardianData();
+    } catch (error: any) {
+      setErr(error?.response?.data?.message || 'Could not publish status page. Check slug and selected monitors.');
+    }
+  };
+
+  const handleDeleteStatusPage = async (id: string) => {
+    try {
+      await api.delete(`/eco/status-pages/${id}`);
+      setStatusPages((prev) => prev.filter((p) => p.id !== id));
+      setMsg('Public status page removed.');
+    } catch {
+      setErr('Could not remove status page.');
+    }
+  };
+
+  const handleCopyStatusUrl = (slug: string) => {
+    const url = `${window.location.origin}/status/${slug}`;
+    navigator.clipboard?.writeText(url).catch(() => {});
+    setSpCopiedSlug(slug);
+    setTimeout(() => setSpCopiedSlug(''), 1800);
   };
 
   return (
@@ -294,38 +474,265 @@ export const GuardianPage: React.FC<{ initialTab?: GuardianTab }> = ({ initialTa
                   </div>
                   {latestProbe.tlsIssuer && <div className="text-[11px]">Issuer: {latestProbe.tlsIssuer}</div>}
                   {latestProbe.errorMessage && <div className="text-[#B91C1C]">{latestProbe.errorMessage}</div>}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      escalateToSos(
+                        latestProbe.normalizedUrl,
+                        `HTTP ${latestProbe.httpStatus ?? 'ERR'} · TLS ${latestProbe.tlsDaysLeft ?? 'N/A'}d · ${latestProbe.errorMessage || 'Manual escalation'}`
+                      )
+                    }
+                    className="mt-2 inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[#B91C1C]/30 bg-[#FEF2F2] dark:bg-[#EF4444]/10 px-3 text-[11px] font-semibold text-[#B91C1C] dark:text-[#FCA5A5] cursor-pointer"
+                  >
+                    <LifeBuoy size={13} /> Escalate to SOS Incident
+                  </button>
                 </div>
               )}
             </form>
 
-            <div className="lg:col-span-7 rounded-2xl border border-[#E2E8F0] dark:border-[#1E252E] bg-[#FFFFFF] dark:bg-[#11151B] overflow-hidden h-fit">
-              <div className="border-b border-[#E2E8F0] dark:border-[#1E252E] px-5 py-3.5 text-sm font-bold">
-                Monitored Websites ({monitors.length})
-              </div>
-              {monitors.length === 0 ? (
-                <div className="p-6 text-xs text-[#64748B] dark:text-[#94A3B8]">
-                  No monitored endpoints saved yet. Probe any public domain on the left to record real response times and SSL days remaining.
-                </div>
-              ) : (
-                <div className="divide-y divide-[#E2E8F0] dark:divide-[#1E252E]">
-                  {monitors.map((m) => (
-                    <div key={m.id} className="p-4 flex items-center justify-between gap-3 text-xs">
-                      <div className="min-w-0">
-                        <div className="font-semibold truncate">{m.label}</div>
-                        <div className="font-mono text-[11px] text-[#64748B] dark:text-[#94A3B8] truncate">{m.target_url}</div>
-                      </div>
-                      <div className="text-right font-mono tabular-nums shrink-0">
-                        <div className={m.last_status === 'online' ? 'text-[#059669] dark:text-[#10B981] font-bold' : 'text-[#B91C1C] font-bold'}>
-                          HTTP {m.last_http_code ?? '—'} · {m.last_latency_ms ?? '—'}ms
-                        </div>
-                        <div className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
-                          TLS: {m.tls_days_left !== null ? `${m.tls_days_left}d left` : 'No TLS'}
-                        </div>
-                      </div>
+            <div className="lg:col-span-7 space-y-5 h-fit">
+              <div className="rounded-2xl border border-[#E2E8F0] dark:border-[#1E252E] bg-[#FFFFFF] dark:bg-[#11151B] overflow-hidden">
+                <div className="border-b border-[#E2E8F0] dark:border-[#1E252E] px-5 py-3.5 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-sm font-bold">Monitored Websites ({monitors.length})</span>
+                  {monitors.length > 0 && (
+                    <div className="flex items-center gap-2 print:hidden">
+                      <button
+                        type="button"
+                        onClick={handleExportMonitorsCsv}
+                        className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-[#E2E8F0] dark:border-[#1E252E] px-2.5 text-[11px] font-semibold cursor-pointer"
+                      >
+                        <Download size={12} /> CSV
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => window.print()}
+                        className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-[#E2E8F0] dark:border-[#1E252E] px-2.5 text-[11px] font-semibold cursor-pointer"
+                      >
+                        <Printer size={12} /> Print
+                      </button>
                     </div>
-                  ))}
+                  )}
                 </div>
-              )}
+                {monitors.length === 0 ? (
+                  <div className="p-6 text-xs text-[#64748B] dark:text-[#94A3B8]">
+                    No monitored endpoints saved yet. Probe any public domain on the left to record real response times and SSL days remaining.
+                  </div>
+                ) : (
+                  <div className="divide-y divide-[#E2E8F0] dark:divide-[#1E252E]">
+                    {monitors.map((m) => (
+                      <div key={m.id} className="p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+                        <div className="min-w-0">
+                          <div className="font-semibold truncate">{m.label}</div>
+                          <div className="font-mono text-[11px] text-[#64748B] dark:text-[#94A3B8] truncate">{m.target_url}</div>
+                        </div>
+                        <div className="flex items-center gap-3 shrink-0">
+                          <div className="text-right font-mono tabular-nums">
+                            <div className={m.last_status === 'online' ? 'text-[#059669] dark:text-[#10B981] font-bold' : 'text-[#B91C1C] font-bold'}>
+                              HTTP {m.last_http_code ?? '—'} · {m.last_latency_ms ?? '—'}ms
+                            </div>
+                            <div className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
+                              TLS: {m.tls_days_left !== null ? `${m.tls_days_left}d left` : 'No TLS'}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            title="Escalate to SOS"
+                            onClick={() => escalateToSos(m.target_url, `Monitor ${m.label}: HTTP ${m.last_http_code ?? 'ERR'}, TLS ${m.tls_days_left ?? 'N/A'}d left`)}
+                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E2E8F0] dark:border-[#1E252E] text-[#B91C1C] dark:text-[#FCA5A5] hover:bg-[#FEF2F2] dark:hover:bg-[#EF4444]/10 cursor-pointer print:hidden"
+                          >
+                            <LifeBuoy size={14} />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Automated Webhook Alert Hooks */}
+              <div className="rounded-2xl border border-[#E2E8F0] dark:border-[#1E252E] bg-[#FFFFFF] dark:bg-[#11151B] p-5 space-y-3 print:hidden">
+                <div className="flex items-center gap-2">
+                  <Webhook size={16} className="text-[#059669] dark:text-[#10B981]" />
+                  <h3 className="font-heading text-sm font-bold">Automated Alert Webhooks</h3>
+                </div>
+                <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
+                  Receive JSON alerts on Slack, Discord, or your own public endpoint when a monitored website drops or SSL nears expiry. Private/internal IPs are blocked.
+                </p>
+                <form onSubmit={handleSaveWebhook} className="grid gap-2 sm:grid-cols-12">
+                  <input
+                    value={hookLabel}
+                    onChange={(e) => setHookLabel(e.target.value)}
+                    placeholder="Label (e.g. Ops Slack)"
+                    className="sm:col-span-3 min-h-[40px] rounded-xl border border-[#E2E8F0] dark:border-[#1E252E] bg-[#F8FAFC] dark:bg-[#090B0E] px-3 text-xs"
+                  />
+                  <input
+                    value={hookUrl}
+                    onChange={(e) => setHookUrl(e.target.value)}
+                    placeholder="https://hooks.example.com/..."
+                    className="sm:col-span-5 min-h-[40px] rounded-xl border border-[#E2E8F0] dark:border-[#1E252E] bg-[#F8FAFC] dark:bg-[#090B0E] px-3 font-mono text-xs"
+                  />
+                  <input
+                    type="number"
+                    min="1"
+                    max="90"
+                    value={hookTlsDays}
+                    onChange={(e) => setHookTlsDays(e.target.value)}
+                    title="TLS warning days"
+                    className="sm:col-span-2 min-h-[40px] rounded-xl border border-[#E2E8F0] dark:border-[#1E252E] bg-[#F8FAFC] dark:bg-[#090B0E] px-3 font-mono text-xs"
+                  />
+                  <button
+                    type="submit"
+                    className="sm:col-span-2 min-h-[40px] rounded-xl bg-[#059669] dark:bg-[#10B981] text-xs font-semibold text-white dark:text-[#06150E] cursor-pointer"
+                  >
+                    Add Hook
+                  </button>
+                </form>
+
+                {webhooks.length > 0 && (
+                  <div className="divide-y divide-[#E2E8F0] dark:divide-[#1E252E] pt-1">
+                    {webhooks.map((w) => (
+                      <div key={w.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
+                        <div className="min-w-0">
+                          <div className="font-semibold truncate">{w.label} · TLS &lt;{w.tls_warn_days}d</div>
+                          <div className="font-mono text-[11px] text-[#64748B] truncate">
+                            {w.webhook_url} {w.last_status ? `· ${w.last_status}` : ''}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleTestWebhook(w.id)}
+                            className="min-h-[30px] rounded-lg border border-[#E2E8F0] dark:border-[#1E252E] px-2.5 text-[11px] font-semibold cursor-pointer"
+                          >
+                            Test
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteWebhook(w.id)}
+                            aria-label="Delete webhook"
+                            className="flex h-7 w-7 items-center justify-center rounded-lg text-[#94A3B8] hover:text-[#B91C1C] cursor-pointer"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Public Uptime Status Page Publisher (/status/:slug) */}
+              <div className="rounded-2xl border border-[#E2E8F0] dark:border-[#1E252E] bg-[#FFFFFF] dark:bg-[#11151B] p-5 space-y-3 print:hidden">
+                <div className="flex items-center gap-2">
+                  <Share2 size={16} className="text-[#059669] dark:text-[#10B981]" />
+                  <h3 className="font-heading text-sm font-bold">Public Uptime Status Pages</h3>
+                </div>
+                <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
+                  Share a live, printable status page with clients showing real uptime percentage, latency bars, and TLS status from your selected Guardian monitors.
+                </p>
+
+                {!user ? (
+                  <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
+                    <Link to="/account" className="font-semibold text-[#059669] dark:text-[#10B981]">
+                      Sign in
+                    </Link>{' '}
+                    to publish and manage your public status pages.
+                  </p>
+                ) : (
+                  <form onSubmit={handleSaveStatusPage} className="space-y-3">
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <input
+                        value={spSlug}
+                        onChange={(e) => setSpSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-'))}
+                        required
+                        placeholder="URL slug (e.g. my-shop)"
+                        className="min-h-[40px] rounded-xl border border-[#E2E8F0] dark:border-[#1E252E] bg-[#F8FAFC] dark:bg-[#090B0E] px-3 font-mono text-xs"
+                      />
+                      <input
+                        value={spTitle}
+                        onChange={(e) => setSpTitle(e.target.value)}
+                        required
+                        placeholder="Page title (e.g. Acme Store Status)"
+                        className="min-h-[40px] rounded-xl border border-[#E2E8F0] dark:border-[#1E252E] bg-[#F8FAFC] dark:bg-[#090B0E] px-3 text-xs"
+                      />
+                    </div>
+                    <input
+                      value={spDesc}
+                      onChange={(e) => setSpDesc(e.target.value)}
+                      placeholder="Short public description (optional)"
+                      className="w-full min-h-[40px] rounded-xl border border-[#E2E8F0] dark:border-[#1E252E] bg-[#F8FAFC] dark:bg-[#090B0E] px-3 text-xs"
+                    />
+                    {monitors.length > 0 && (
+                      <div className="space-y-1.5">
+                        <div className="text-[11px] font-semibold text-[#64748B] dark:text-[#94A3B8]">
+                          Attach your monitors:
+                        </div>
+                        <div className="grid gap-1.5 sm:grid-cols-2">
+                          {monitors.map((m) => (
+                            <label
+                              key={m.id}
+                              className="flex items-center gap-2 rounded-lg border border-[#E2E8F0] dark:border-[#1E252E] bg-[#F8FAFC] dark:bg-[#090B0E] px-2.5 py-2 text-xs cursor-pointer"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={spMonitorIds.includes(m.id)}
+                                onChange={() => toggleStatusMonitor(m.id)}
+                              />
+                              <span className="truncate font-medium">{m.label}</span>
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    <button
+                      type="submit"
+                      className="min-h-[40px] rounded-xl bg-[#059669] dark:bg-[#10B981] px-4 text-xs font-semibold text-white dark:text-[#06150E] cursor-pointer"
+                    >
+                      Publish Status Page
+                    </button>
+                  </form>
+                )}
+
+                {statusPages.length > 0 && (
+                  <div className="divide-y divide-[#E2E8F0] dark:divide-[#1E252E] pt-1">
+                    {statusPages.map((pg) => (
+                      <div key={pg.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="min-w-0">
+                          <div className="font-semibold truncate">{pg.title}</div>
+                          <div className="font-mono text-[11px] text-[#64748B] truncate">
+                            /status/{pg.slug} · {pg.monitorIds.length} monitor{pg.monitorIds.length === 1 ? '' : 's'}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleCopyStatusUrl(pg.slug)}
+                            className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-[#E2E8F0] dark:border-[#1E252E] px-2.5 text-[11px] font-semibold cursor-pointer"
+                          >
+                            {spCopiedSlug === pg.slug ? <Check size={12} /> : <Copy size={12} />}
+                            <span>{spCopiedSlug === pg.slug ? 'Copied' : 'Copy'}</span>
+                          </button>
+                          <Link
+                            to={`/status/${pg.slug}`}
+                            className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-[#059669]/40 px-2.5 text-[11px] font-semibold text-[#059669] dark:text-[#10B981]"
+                          >
+                            <ExternalLink size={12} />
+                            <span>Open</span>
+                          </Link>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteStatusPage(pg.id)}
+                            aria-label="Delete status page"
+                            className="flex h-7 w-7 items-center justify-center rounded-lg text-[#94A3B8] hover:text-[#B91C1C] cursor-pointer"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         )}

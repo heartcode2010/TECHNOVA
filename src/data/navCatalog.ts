@@ -181,8 +181,8 @@ export const NAV_ITEMS: NavItem[] = [
     label: 'WAEC / JAMB CBT',
     shortLabel: 'EduVerse',
     group: 'learn',
-    desc: 'Multi-subject timed CBT exam simulator with instant explanations',
-    keywords: ['waec', 'jamb', 'cbt', 'exam', 'math', 'english', 'physics'],
+    desc: '25 JAMB & 44 WAEC subjects with videos, flashcards, notes & timed CBT',
+    keywords: ['waec', 'jamb', 'cbt', 'exam', 'videos', 'flashcards', 'math', 'english', 'physics'],
   },
   {
     id: 'quizverse',
@@ -386,6 +386,15 @@ export const NAV_ITEMS: NavItem[] = [
     desc: 'Official .gov.ng guides, Local Tech Directory & Innovation bounties',
     keywords: ['nimc', 'cac', 'firs', 'fccpc', 'directory', 'innovation'],
   },
+  {
+    id: 'qa',
+    to: '/qa',
+    label: 'Community Q&A',
+    shortLabel: 'Q&A',
+    group: 'signals',
+    desc: 'Peer troubleshooting board with upvotes, accepted fixes & offline save',
+    keywords: ['qa', 'questions', 'answers', 'fixes', 'community', 'forum', 'help'],
+  },
 
   // Account & System
   {
@@ -414,6 +423,15 @@ export const NAV_ITEMS: NavItem[] = [
     group: 'account',
     desc: 'Appearance, low-data mode, haptics & workspace export',
     keywords: ['settings', 'theme', 'dark', 'low-data'],
+  },
+  {
+    id: 'guides',
+    to: '/guides',
+    label: 'Tool User Guides',
+    shortLabel: 'Guides',
+    group: 'account',
+    desc: 'Step-by-step quickstarts, tips & safety playbooks for every tool',
+    keywords: ['guides', 'help', 'docs', 'how to', 'tutorial', 'manual'],
   },
   {
     id: 'site',

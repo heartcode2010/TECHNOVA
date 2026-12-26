@@ -13,12 +13,40 @@ import {
   GraduationCap,
   ShieldCheck,
   Shield,
+  Home,
+  Activity,
+  LifeBuoy,
+  BadgeCheck,
+  Rocket,
+  Code2,
+  Trophy,
+  Users,
+  KeyRound,
+  Lock,
+  BookOpen,
+  Building2,
+  Briefcase,
+  ShoppingBag,
+  Compass,
+  CreditCard,
+  Sparkles,
+  FileText,
+  Mic,
+  Cpu,
+  Wrench,
+  Radio,
+  Settings,
+  Globe,
+  HelpCircle,
+  MessageCircleQuestion,
 } from 'lucide-react';
 import { useAppStore } from '../store/appStore';
 import { useAuthStore } from '../store/authStore';
 import BrandLogo from './BrandLogo';
 import CommandPalette from './CommandPalette';
+import FocusTimerDock from './FocusTimerDock';
 import { NAV_GROUPS, NAV_ITEMS, type NavItem } from '../data/navCatalog';
+import { useLocale, LanguageSwitcher } from '../utils/i18n';
 
 interface HeaderProps {
   variant?: 'default' | 'protected';
@@ -52,6 +80,8 @@ const ROUTE_TITLES: Array<{ match: string; title: string; isRootTab?: boolean }>
   { match: '/creator-studio', title: 'Nexora, Docs & Voice' },
   { match: '/dev-forge', title: 'API Hub, Vault & Web3' },
   { match: '/vault', title: 'Digital Vault' },
+  { match: '/qa', title: 'Community Q&A' },
+  { match: '/guides', title: 'Tool User Guides' },
   { match: '/notifications', title: 'Notifications' },
   { match: '/account', title: 'Account' },
   { match: '/settings', title: 'Settings' },
@@ -67,7 +97,59 @@ export const Header: React.FC<HeaderProps> = ({ variant = 'default' }) => {
 
   const { theme, toggleTheme, account, notifications, triggerHaptic } = useAppStore();
   const { user } = useAuthStore();
+  const { t } = useLocale();
   const unreadCount = notifications.filter((n) => !n.read).length;
+
+  const getNavIcon = (id: string) => {
+    switch (id) {
+      case 'home': return Home;
+      case 'notifications': return Bell;
+      case 'scanner': return ShieldAlert;
+      case 'cyberverse': return Compass;
+      case 'scamshield': return ShieldCheck;
+      case 'guardian': return Activity;
+      case 'sos': return LifeBuoy;
+      case 'trustcheck': return BadgeCheck;
+      case 'studio': return Rocket;
+      case 'techlabs': return Code2;
+      case 'arena': return Trophy;
+      case 'community-projects': return Users;
+      case 'apihub': return KeyRound;
+      case 'vault': return Lock;
+      case 'web3': return Cpu;
+      case 'academy': return GraduationCap;
+      case 'eduverse': return BookOpen;
+      case 'quizverse': return Sparkles;
+      case 'campus': return Building2;
+      case 'cyberrange': return Shield;
+      case 'skillincome': return Briefcase;
+      case 'education': return GraduationCap;
+      case 'work': return Briefcase;
+      case 'microworks': return BadgeCheck;
+      case 'resources': return FileText;
+      case 'marketplace': return ShoppingBag;
+      case 'launchpad': return Rocket;
+      case 'opportunities': return Compass;
+      case 'portfolio': return User;
+      case 'billing': return CreditCard;
+      case 'affiliates': return Users;
+      case 'nexora': return Sparkles;
+      case 'docs': return FileText;
+      case 'localvoice': return Mic;
+      case 'devicecare': return Cpu;
+      case 'fixit': return Wrench;
+      case 'pulse': return Radio;
+      case 'netpulse': return Activity;
+      case 'civictech': return Globe;
+      case 'qa': return MessageCircleQuestion;
+      case 'organizations': return Building2;
+      case 'account': return User;
+      case 'settings': return Settings;
+      case 'guides': return HelpCircle;
+      case 'site': return Globe;
+      default: return Compass;
+    }
+  };
 
   const isProtected =
     variant === 'protected' || pathname.startsWith('/scanner') || pathname.startsWith('/academy');
@@ -236,18 +318,29 @@ export const Header: React.FC<HeaderProps> = ({ variant = 'default' }) => {
               <div className="space-y-0.5">
                 {items.map((item) => {
                   const active = isNavItemActive(item);
+                  const ItemIcon = getNavIcon(item.id);
                   return (
                     <Link
                       key={item.id}
                       to={item.to}
                       onClick={() => triggerHaptic()}
-                      className={`group flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
+                      className={`group flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
                         active
                           ? 'bg-[#ECFDF5] dark:bg-[#10B981]/12 text-[#059669] dark:text-[#10B981] font-semibold'
                           : 'text-[#475569] dark:text-[#94A3B8] hover:bg-[#F1F5F9] dark:hover:bg-[#151B24] hover:text-[#0F172A] dark:hover:text-[#F8FAFC]'
                       }`}
                     >
-                      <span className="truncate">{item.label}</span>
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <ItemIcon
+                          size={14}
+                          className={`shrink-0 transition-colors ${
+                            active
+                              ? 'text-[#059669] dark:text-[#10B981]'
+                              : 'text-[#94A3B8] group-hover:text-[#059669] dark:group-hover:text-[#10B981]'
+                          }`}
+                        />
+                        <span className="truncate">{item.label}</span>
+                      </span>
                       {item.protectedFlagship && (
                         <span className="font-mono text-[9px] text-[#0891B2] dark:text-[#22D3EE] shrink-0">
                           CORE
@@ -275,27 +368,30 @@ export const Header: React.FC<HeaderProps> = ({ variant = 'default' }) => {
       </nav>
 
       {/* Bottom Rail Footer */}
-      <div className="border-t border-[#E2E8F0] dark:border-[#1B222C] p-3 flex items-center justify-between gap-2 shrink-0">
+      <div className="border-t border-[#E2E8F0] dark:border-[#1B222C] p-3 space-y-2.5 shrink-0">
+        <div className="flex items-center justify-between gap-2">
+          <LanguageSwitcher compact />
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic();
+              toggleTheme();
+            }}
+            aria-label="Toggle color mode"
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E2E8F0] dark:border-[#1E252E] text-[#64748B] dark:text-[#94A3B8] hover:text-[#0F172A] dark:hover:text-white cursor-pointer"
+          >
+            {theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
+          </button>
+        </div>
         <Link
           to="/account"
           className="flex items-center gap-2 min-w-0 text-xs font-medium text-[#0F172A] dark:text-[#F1F5F9] hover:text-[#059669] dark:hover:text-[#10B981]"
         >
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[#F1F5F9] dark:bg-[#161C24] border border-[#E2E8F0] dark:border-[#242D38] font-mono text-[11px] font-bold text-[#059669] dark:text-[#10B981]">
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#ECFDF5] dark:bg-[#10B981]/15 font-mono text-[11px] font-bold text-[#059669] dark:text-[#10B981]">
             {user ? user.full_name.charAt(0).toUpperCase() : 'TN'}
           </span>
           <span className="truncate">{displayName}</span>
         </Link>
-        <button
-          type="button"
-          onClick={() => {
-            triggerHaptic();
-            toggleTheme();
-          }}
-          aria-label="Toggle color mode"
-          className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E2E8F0] dark:border-[#1E252E] text-[#64748B] dark:text-[#94A3B8] hover:text-[#0F172A] dark:hover:text-white cursor-pointer"
-        >
-          {theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
-        </button>
       </div>
     </div>
   );
@@ -405,11 +501,11 @@ export const Header: React.FC<HeaderProps> = ({ variant = 'default' }) => {
           {/* Zone 2: Clean 5-Pillar Horizontal Switcher (single-line text links) */}
           <nav aria-label="Workspace pillars" className="flex items-center gap-6">
             {[
-              { to: '/', label: 'Overview', match: (p: string) => p === '/' },
-              { to: '/scamshield', label: 'Security', match: (p: string) => ['/scamshield', '/cyberverse', '/guardian', '/sos'].some((r) => p.startsWith(r)) },
-              { to: '/studio', label: 'Build', match: (p: string) => ['/studio', '/techlabs', '/arena', '/dev-forge', '/vault', '/web3'].some((r) => p.startsWith(r)) },
-              { to: '/eduverse', label: 'Learn', match: (p: string) => ['/eduverse', '/campus', '/education'].some((r) => p.startsWith(r)) },
-              { to: '/work', label: 'Work', match: (p: string) => ['/work', '/marketplace', '/launchpad', '/opportunities', '/billing'].some((r) => p.startsWith(r)) },
+              { to: '/', label: t('navOverview'), match: (p: string) => p === '/' },
+              { to: '/scamshield', label: t('navSecurity'), match: (p: string) => ['/scamshield', '/cyberverse', '/guardian', '/sos'].some((r) => p.startsWith(r)) },
+              { to: '/studio', label: t('navBuild'), match: (p: string) => ['/studio', '/techlabs', '/arena', '/dev-forge', '/vault', '/web3'].some((r) => p.startsWith(r)) },
+              { to: '/eduverse', label: t('navLearn'), match: (p: string) => ['/eduverse', '/campus', '/education'].some((r) => p.startsWith(r)) },
+              { to: '/work', label: t('navWork'), match: (p: string) => ['/work', '/marketplace', '/launchpad', '/opportunities', '/billing'].some((r) => p.startsWith(r)) },
             ].map((pillar) => {
               const active = pillar.match(pathname);
               return (
@@ -439,6 +535,8 @@ export const Header: React.FC<HeaderProps> = ({ variant = 'default' }) => {
               <span>Quick Jump</span>
               <kbd className="font-mono text-[10px] opacity-70">⌘K</kbd>
             </button>
+
+            <FocusTimerDock />
 
             <Link
               to="/notifications"

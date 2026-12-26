@@ -174,7 +174,7 @@ export function createCommerceRouter() {
     });
 
     const user = getUserById(id)!;
-    const token = signSessionToken(id);
+    const token = signSessionToken(id, { userAgent: req.headers['user-agent'], ip: String(req.headers['x-forwarded-for'] || req.ip || '') });
     return res.status(201).json({ success: true, token, user });
   });
 
@@ -192,7 +192,7 @@ export function createCommerceRouter() {
 
     db.prepare('UPDATE users SET last_active_at = ? WHERE id = ?').run(nowIso(), row.id);
     const user = getUserById(row.id)!;
-    const token = signSessionToken(row.id);
+    const token = signSessionToken(row.id, { userAgent: req.headers['user-agent'], ip: String(req.headers['x-forwarded-for'] || req.ip || '') });
     return res.json({ success: true, token, user });
   });
 

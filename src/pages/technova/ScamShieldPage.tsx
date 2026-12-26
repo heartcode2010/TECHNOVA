@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
-import { ShieldCheck, AlertTriangle, HelpCircle, CheckCircle2, RotateCcw } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { ShieldCheck, AlertTriangle, HelpCircle, CheckCircle2, RotateCcw, ArrowUpRight } from 'lucide-react';
 import Header from '../../components/Header';
 import Footer from '../../components/Footer';
 import api from '../../services/api';
 import { useAppStore } from '../../store/appStore';
+import { recordActivityEvent, saveHandoff } from '../../utils/platformState';
 import scamBanner from '../../assets/images/scamshield_editorial_banner_1796769602642.jpg';
 
 interface ScamIndicator {
@@ -32,6 +34,7 @@ export const ScamShieldPage: React.FC = () => {
   const [result, setResult] = useState<ScamCheckResult | null>(null);
   const [bannerFailed, setBannerFailed] = useState(false);
   const { lowDataMode, addNotification, triggerHaptic } = useAppStore();
+  const navigate = useNavigate();
 
   const [history, setHistory] = useState<Array<{ snippet: string; riskBand: string; at: string }>>(() => {
     try {
@@ -195,6 +198,42 @@ export const ScamShieldPage: React.FC = () => {
                 </span>
               </div>
               <p className="text-xs text-[#475569] dark:text-[#D1D5DB] leading-relaxed">{result.disclaimer}</p>
+              <div className="flex flex-wrap gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    saveHandoff('trustcheck_prefill', { query: input.trim().slice(0, 140) });
+                    recordActivityEvent({
+                      category: 'security',
+                      title: 'ScamShield finding sent to TrustCheck',
+                      detail: `${result.indicators.length} indicator(s) forwarded for infrastructure check`,
+                      route: '/guardian?tab=trustcheck',
+                      severity: result.riskBand === 'high-indicators' ? 'warning' : 'info',
+                    });
+                    navigate('/guardian?tab=trustcheck');
+                  }}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#E2E8F0] dark:border-[#1E252E] bg-[#FFFFFF] dark:bg-[#11151B] px-3.5 text-xs font-semibold hover:border-[#059669]/50 cursor-pointer"
+                >
+                  <span>Verify in TrustCheck</span>
+                  <ArrowUpRight size={13} />
+                </button>
+                {result.riskBand === 'high-indicators' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      saveHandoff('sos_prefill', {
+                        title: 'Suspicious fraud / phishing attempt',
+                        asset: input.trim().slice(0, 100),
+                        summary: `ScamShield matched ${result.indicators.length} high-risk indicator(s).`,
+                      });
+                      navigate('/guardian?tab=sos');
+                    }}
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#B91C1C] px-3.5 text-xs font-semibold text-white cursor-pointer"
+                  >
+                    <span>Open SOS Containment</span>
+                  </button>
+                )}
+              </div>
             </div>
 
             {result.indicators.length > 0 && (

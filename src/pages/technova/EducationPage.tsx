@@ -1,9 +1,24 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Award, BookOpen, CheckCircle2, X, ExternalLink, ChevronDown, ChevronUp, Clock } from 'lucide-react';
+import {
+  Award,
+  BookOpen,
+  CheckCircle2,
+  X,
+  ExternalLink,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  Video,
+  Layers,
+  HelpCircle,
+} from 'lucide-react';
 import Header from '../../components/Header';
 import Footer from '../../components/Footer';
 import ManualPaymentModal, { PaymentRequestRecord, ReceivingMethod } from '../../components/ManualPaymentModal';
+import VideoLectureShelf from '../../components/VideoLectureShelf';
+import FlashcardDeck from '../../components/FlashcardDeck';
+import { COURSE_FLASHCARDS, COURSE_VIDEO_LESSONS } from '../../data/learningMedia';
 import api from '../../services/api';
 import { useAuthStore } from '../../store/authStore';
 
@@ -83,7 +98,7 @@ const COURSE_SYLLABI: Record<string, SyllabusGuide> = {
     level: 'All SS1–UTME Candidates',
     modules: [
       { title: '1. Core Subjects Mastery', takeaway: 'Use of English / English Language, General Mathematics, and Civic Education with concord, idioms, logs, indices, and rule of law.' },
-      { title: '2. Sciences, Arts & Business', takeaway: 'Full syllabus notes, formulas, and worked past-style Q&A across Physics, Chemistry, Biology, Literature, Government, Economics, and Accounts.' },
+      { title: '2. Sciences, Arts & Business', takeaway: 'Full syllabus notes, formulas, videos, flashcards, and worked Q&A across Physics, Chemistry, Biology, Literature, Government, Economics, and Accounts.' },
       { title: '3. WAEC Trade & Entrepreneurship', takeaway: 'All 10 practical trade tracks including Solar PV, Hardware/GSM Repairs, Fashion, Catering, Horticulture, and Printing.' },
     ],
     deepLink: { label: 'Open Full JAMB/WAEC Study Guide →', to: '/eduverse?tab=cbt' },
@@ -116,6 +131,11 @@ export const EducationPage: React.FC = () => {
   const [enrollments, setEnrollments] = useState<Enrollment[]>([]);
   const [certificates, setCertificates] = useState<Certificate[]>([]);
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+  const [activeMediaModal, setActiveMediaModal] = useState<{
+    id: string;
+    title: string;
+    kind: 'videos' | 'flashcards';
+  } | null>(null);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
 
@@ -233,12 +253,19 @@ export const EducationPage: React.FC = () => {
             <div className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-[#059669] dark:text-[#10B981]">
               Certified Learning Tracks
             </div>
-            <h1 className="font-heading text-2xl font-bold">Education, Study Guides &amp; Verifiable Certificates</h1>
+            <h1 className="font-heading text-2xl font-bold">Education, Video Lectures, Flashcards &amp; Certificates</h1>
             <p className="text-xs sm:text-sm text-[#64748B] dark:text-[#94A3B8]">
-              Study concise module notes before taking server-graded assessments across cybersecurity, JAMB/WAEC readiness, full-stack engineering, and SME operations.
+              Watch curated lectures, drill flashcards, study module notes, and earn server-graded verifiable TECHNOVA certificates.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
+            <Link
+              to="/guides?tool=education"
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[#E2E8F0] dark:border-[#1E252E] bg-[#FFFFFF] dark:bg-[#11151B] px-3.5 text-xs font-semibold"
+            >
+              <HelpCircle size={14} className="text-[#059669] dark:text-[#10B981]" />
+              <span>Tool Guide</span>
+            </Link>
             <Link
               to="/eduverse?tab=cbt"
               className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-[#059669] dark:bg-[#10B981] px-4 text-xs font-semibold text-white dark:text-[#06150E]"
@@ -274,6 +301,8 @@ export const EducationPage: React.FC = () => {
             const canTakeExam = ed.price_ngn === 0 || Boolean(enr);
             const guide = COURSE_SYLLABI[ed.id];
             const isOpen = expandedIds[ed.id] ?? true;
+            const vids = COURSE_VIDEO_LESSONS[ed.id] || [];
+            const cards = COURSE_FLASHCARDS[ed.id] || [];
 
             return (
               <div
@@ -291,6 +320,32 @@ export const EducationPage: React.FC = () => {
                   </div>
                   <h2 className="font-heading text-base font-bold leading-snug">{ed.title}</h2>
                   <p className="text-xs text-[#475569] dark:text-[#94A3B8] leading-relaxed">{ed.description}</p>
+
+                  {/* Video Lectures & Flashcard Quick Actions */}
+                  {(vids.length > 0 || cards.length > 0) && (
+                    <div className="grid grid-cols-2 gap-2">
+                      {vids.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setActiveMediaModal({ id: ed.id, title: ed.title, kind: 'videos' })}
+                          className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-[#E2E8F0] dark:border-[#1E252E] bg-[#F8FAFC] dark:bg-[#090B0E] px-3 text-[11px] font-semibold cursor-pointer hover:border-[#059669]/50"
+                        >
+                          <Video size={13} className="text-[#059669] dark:text-[#10B981]" />
+                          <span>Videos ({vids.length})</span>
+                        </button>
+                      )}
+                      {cards.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setActiveMediaModal({ id: ed.id, title: ed.title, kind: 'flashcards' })}
+                          className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-[#E2E8F0] dark:border-[#1E252E] bg-[#F8FAFC] dark:bg-[#090B0E] px-3 text-[11px] font-semibold cursor-pointer hover:border-[#059669]/50"
+                        >
+                          <Layers size={13} className="text-[#059669] dark:text-[#10B981]" />
+                          <span>Flashcards ({cards.length})</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
 
                   {guide && (
                     <div className="rounded-xl border border-[#E2E8F0] dark:border-[#1E252E] bg-[#F8FAFC] dark:bg-[#090B0E] p-3.5 space-y-2.5">
@@ -401,6 +456,43 @@ export const EducationPage: React.FC = () => {
           </section>
         )}
       </main>
+
+      {/* Course Videos / Flashcards Modal */}
+      {activeMediaModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <div className="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-2xl border border-[#E2E8F0] dark:border-[#1E252E] bg-[#FFFFFF] dark:bg-[#11151B] p-5 space-y-4">
+            <div className="flex items-center justify-between border-b border-[#E2E8F0] dark:border-[#1E252E] pb-3 gap-3">
+              <div>
+                <div className="font-mono text-[10px] font-semibold uppercase tracking-widest text-[#059669] dark:text-[#10B981]">
+                  {activeMediaModal.kind === 'videos' ? 'Video Lectures' : 'Interactive Flashcards'}
+                </div>
+                <h2 className="font-heading text-base font-bold leading-snug">{activeMediaModal.title}</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveMediaModal(null)}
+                className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#E2E8F0] dark:border-[#1E252E] cursor-pointer shrink-0"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {activeMediaModal.kind === 'videos' ? (
+              <VideoLectureShelf
+                heading="Course Video Playlist"
+                lessons={COURSE_VIDEO_LESSONS[activeMediaModal.id] || []}
+                compact
+              />
+            ) : (
+              <FlashcardDeck
+                deckId={`course-${activeMediaModal.id}`}
+                title="High-Yield Exam Flashcards"
+                cards={COURSE_FLASHCARDS[activeMediaModal.id] || []}
+              />
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Assessment Modal */}
       {examOffering && (

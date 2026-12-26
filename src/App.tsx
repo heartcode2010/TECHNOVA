@@ -27,6 +27,10 @@ import EducationPage from './pages/technova/EducationPage';
 import OrganizationsPage from './pages/technova/OrganizationsPage';
 import AdminPage from './pages/technova/AdminPage';
 import VerifyCertificatePage from './pages/technova/VerifyCertificatePage';
+import ToolGuidesPage from './pages/technova/ToolGuidesPage';
+import PublicProfilePage from './pages/technova/PublicProfilePage';
+import StatusPage from './pages/technova/StatusPage';
+import CommunityQaPage from './pages/technova/CommunityQaPage';
 import WebsiteHomePage from './pages/website/WebsiteHomePage';
 import WebsiteAboutPage from './pages/website/WebsiteAboutPage';
 import WebsiteEcosystemPage from './pages/website/WebsiteEcosystemPage';
@@ -89,6 +93,10 @@ export function App() {
         <Route path="/admin" element={<AdminPage />} />
         <Route path="/verify" element={<VerifyCertificatePage />} />
         <Route path="/verify/:code" element={<VerifyCertificatePage />} />
+        <Route path="/guides" element={<ToolGuidesPage />} />
+        <Route path="/u/:handle" element={<PublicProfilePage />} />
+        <Route path="/status/:slug" element={<StatusPage />} />
+        <Route path="/qa" element={<CommunityQaPage />} />
 
         {/* Official Public Website (/site/*) */}
         <Route path="/site" element={<WebsiteHomePage />} />

@@ -19,6 +19,9 @@ import {
   type CbtQuestion,
   type ExamBoard,
 } from './examBank';
+import { attachEduAdvancedRoutes } from './eduAdvancedRouter';
+import { attachPlatformFeaturesRoutes } from './platformFeaturesRouter';
+import { attachGrowthFeaturesRoutes } from './growthFeaturesRouter';
 
 // ================= DATABASE SCHEMA =================
 db.exec(`
@@ -1147,8 +1150,8 @@ export function createEcosystemRouter() {
     const subjectSummary = Object.keys(bySubject).join(', ');
     const attemptId = crypto.randomUUID();
     db.prepare(
-      `INSERT INTO eco_quizverse_attempts (id, user_id, participant_name, quiz_id, exam_board, subject_summary, score, total_questions, percentage, breakdown_json, duration_sec, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO eco_quizverse_attempts (id, user_id, participant_name, quiz_id, exam_board, subject_summary, score, total_questions, percentage, breakdown_json, topic_breakdown_json, duration_sec, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       attemptId,
       req.user?.id || null,
@@ -1160,6 +1163,7 @@ export function createEcosystemRouter() {
       sourceQuestions.length,
       percentage,
       JSON.stringify(bySubject),
+      JSON.stringify(byTopic),
       durationSec,
       nowIso()
     );
@@ -1699,6 +1703,10 @@ export function createEcosystemRouter() {
       });
     }
   });
+
+  attachEduAdvancedRoutes(router);
+  attachPlatformFeaturesRoutes(router);
+  attachGrowthFeaturesRoutes(router);
 
   return router;
 }

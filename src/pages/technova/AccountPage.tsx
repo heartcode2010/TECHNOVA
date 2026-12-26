@@ -18,6 +18,8 @@ import Footer from '../../components/Footer';
 import api from '../../services/api';
 import { useAppStore } from '../../store/appStore';
 import { useAuthStore } from '../../store/authStore';
+import SecurityControlsPanel from '../../components/SecurityControlsPanel';
+import PublicProfileEditor from '../../components/PublicProfileEditor';
 import avatarDefault from '../../assets/images/profile_avatar_default_1796769602545.jpg';
 
 const STATES = [
@@ -554,6 +556,12 @@ export const AccountPage: React.FC = () => {
                 );
               })}
             </div>
+
+            {/* Public Builder & Student Profile (/u/:handle) */}
+            <PublicProfileEditor defaultName={user.full_name} defaultState={user.state} />
+
+            {/* Security: TOTP 2FA, Active Devices & Personal Audit Log */}
+            <SecurityControlsPanel />
           </>
         )}
       </main>

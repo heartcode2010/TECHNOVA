@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { Download, Moon, Sun, Trash2, CheckCircle2 } from 'lucide-react';
 import Header from '../../components/Header';
 import Footer from '../../components/Footer';
+import OfflinePackPanel from '../../components/OfflinePackPanel';
+import { LanguageSwitcher } from '../../utils/i18n';
 import { useAppStore } from '../../store/appStore';
 
 export const SettingsPage: React.FC = () => {
@@ -113,6 +115,20 @@ export const SettingsPage: React.FC = () => {
             </button>
           </div>
         </section>
+
+        {/* Language Selector */}
+        <section className="rounded-2xl border border-[#E2E8F0] dark:border-[#1E252E] bg-[#FFFFFF] dark:bg-[#11151B] p-5 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="font-heading text-sm font-bold">Workspace Language</div>
+            <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
+              Switch core labels between English, Nigerian Pidgin, Ibibio, Yoruba, Igbo, and Hausa.
+            </p>
+          </div>
+          <LanguageSwitcher />
+        </section>
+
+        {/* Offline Packs & Sync */}
+        <OfflinePackPanel />
 
         {/* Toggles */}
         <section className="divide-y divide-[#E2E8F0] dark:divide-[#1E252E] rounded-2xl border border-[#E2E8F0] dark:border-[#1E252E] bg-[#FFFFFF] dark:bg-[#11151B] overflow-hidden">

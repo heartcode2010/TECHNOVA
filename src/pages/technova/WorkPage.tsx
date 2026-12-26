@@ -14,6 +14,7 @@ import Footer from '../../components/Footer';
 import TechTabs from '../../components/TechTabs';
 import api from '../../services/api';
 import { useAuthStore } from '../../store/authStore';
+import { consumeHandoff } from '../../utils/platformState';
 
 type WorkTab = 'freelance' | 'microworks' | 'resources';
 
@@ -120,6 +121,13 @@ export const WorkPage: React.FC<{ initialTab?: WorkTab }> = ({ initialTab }) => 
 
   useEffect(() => {
     loadAll();
+    const prefill = consumeHandoff<{ title?: string; scope?: string }>('freelance_prefill');
+    if (prefill) {
+      if (prefill.title) setJobTitle(prefill.title);
+      if (prefill.scope) setJobScope(prefill.scope);
+      setActiveTab('freelance');
+      setMsg('Prefilled client brief from your TechLabs prototype.');
+    }
   }, []);
 
   useEffect(() => {

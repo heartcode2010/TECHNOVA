@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Rocket,
   Code2,
@@ -12,12 +12,14 @@ import {
   Clock,
   CheckCircle2,
   AlertCircle,
+  Briefcase,
 } from 'lucide-react';
 import Header from '../../components/Header';
 import Footer from '../../components/Footer';
 import TechTabs from '../../components/TechTabs';
 import api from '../../services/api';
 import { useAuthStore } from '../../store/authStore';
+import { saveHandoff, recordActivityEvent } from '../../utils/platformState';
 
 type StudioTab = 'build' | 'techlabs' | 'arena' | 'community';
 
@@ -79,6 +81,7 @@ interface CommunityProject {
 
 export const StudioPage: React.FC<{ initialTab?: StudioTab }> = ({ initialTab }) => {
   const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
   const { user } = useAuthStore();
 
   const tabFromUrl = (searchParams.get('tab') as StudioTab | null) || initialTab || 'build';
@@ -487,6 +490,24 @@ export const StudioPage: React.FC<{ initialTab?: StudioTab }> = ({ initialTab })
                 >
                   <Download size={14} />
                   <span>Export HTML</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    saveHandoff('freelance_prefill', { title: labTitle, scope: `Expand TechLabs prototype "${labTitle}" into production app.` });
+                    recordActivityEvent({
+                      category: 'work',
+                      title: `TechLabs prototype "${labTitle}" sent to Freelance`,
+                      detail: 'Ready to post as a scoped client brief',
+                      route: '/work',
+                      severity: 'info',
+                    });
+                    navigate('/work');
+                  }}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#059669]/40 bg-[#ECFDF5]/60 dark:bg-[#10B981]/10 px-4 text-xs font-semibold text-[#059669] dark:text-[#34D399] cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Briefcase size={14} />
+                  <span>Post Brief</span>
                 </button>
               </div>
             </div>

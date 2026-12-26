@@ -50,8 +50,25 @@ export interface AuthUser {
   referred_by_user_id: string | null;
 }
 
+db.exec(`
+  CREATE TABLE IF NOT EXISTS eco_user_sessions (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    jti TEXT UNIQUE NOT NULL,
+    device_label TEXT NOT NULL DEFAULT 'Web Browser',
+    user_agent TEXT NOT NULL DEFAULT '',
+    ip_prefix TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    last_seen_at TEXT NOT NULL,
+    revoked_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_eco_user_sessions_user ON eco_user_sessions(user_id);
+  CREATE INDEX IF NOT EXISTS idx_eco_user_sessions_jti ON eco_user_sessions(jti);
+`);
+
 export interface AuthedRequest extends Request {
   user?: AuthUser;
+  sessionJti?: string;
 }
 
 export function hashPassword(password: string): string {
@@ -70,17 +87,55 @@ export function verifyPassword(password: string, stored: string): boolean {
   return crypto.timingSafeEqual(derived, expected);
 }
 
-export function signSessionToken(userId: string): string {
+function summarizeDeviceLabel(ua: string): string {
+  if (!ua) return 'Web Session';
+  let os = 'Device';
+  if (/android/i.test(ua)) os = 'Android';
+  else if (/iphone|ipad/i.test(ua)) os = 'iOS';
+  else if (/windows/i.test(ua)) os = 'Windows';
+  else if (/mac os x|macintosh/i.test(ua)) os = 'macOS';
+  else if (/linux/i.test(ua)) os = 'Linux';
+  let browser = 'Browser';
+  if (/edg\//i.test(ua)) browser = 'Edge';
+  else if (/chrome\//i.test(ua) && !/chromium/i.test(ua)) browser = 'Chrome';
+  else if (/firefox\//i.test(ua)) browser = 'Firefox';
+  else if (/safari\//i.test(ua) && !/chrome\//i.test(ua)) browser = 'Safari';
+  return `${browser} on ${os}`;
+}
+
+function maskIpPrefix(rawIp: string): string {
+  if (!rawIp) return '';
+  const cleaned = rawIp.replace(/^::ffff:/, '').split(',')[0].trim();
+  if (cleaned.includes('.')) {
+    const parts = cleaned.split('.');
+    return parts.length === 4 ? `${parts[0]}.${parts[1]}.*.*` : '';
+  }
+  return cleaned.split(':').slice(0, 3).join(':') + '::*';
+}
+
+export function signSessionToken(userId: string, reqMeta?: { userAgent?: string; ip?: string }): string {
+  const jti = crypto.randomBytes(16).toString('hex');
   const payload = JSON.stringify({
     uid: userId,
+    jti,
     exp: Date.now() + 1000 * 60 * 60 * 24 * 7,
   });
   const encoded = Buffer.from(payload).toString('base64url');
   const sig = crypto.createHmac('sha256', SESSION_SECRET).update(encoded).digest('base64url');
+  try {
+    const ua = String(reqMeta?.userAgent || '').slice(0, 220);
+    const now = nowIso();
+    db.prepare(
+      `INSERT INTO eco_user_sessions (id, user_id, jti, device_label, user_agent, ip_prefix, created_at, last_seen_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(crypto.randomUUID(), userId, jti, summarizeDeviceLabel(ua), ua, maskIpPrefix(reqMeta?.ip || ''), now, now);
+  } catch {
+    // Non-fatal fallback if session log cannot write
+  }
   return `tn1.${encoded}.${sig}`;
 }
 
-export function verifySessionToken(token: string): string | null {
+export function verifySessionTokenDetailed(token: string): { uid: string; jti?: string } | null {
   if (!token.startsWith('tn1.')) return null;
   const parts = token.split('.');
   if (parts.length !== 3) return null;
@@ -92,13 +147,25 @@ export function verifySessionToken(token: string): string | null {
   try {
     const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as {
       uid?: string;
+      jti?: string;
       exp?: number;
     };
     if (!parsed.uid || !parsed.exp || parsed.exp < Date.now()) return null;
-    return parsed.uid;
+    if (parsed.jti) {
+      const sess = db
+        .prepare('SELECT revoked_at FROM eco_user_sessions WHERE jti = ? AND user_id = ?')
+        .get(parsed.jti, parsed.uid) as { revoked_at: string | null } | undefined;
+      if (sess && sess.revoked_at) return null;
+    }
+    return { uid: parsed.uid, jti: parsed.jti };
   } catch {
     return null;
   }
+}
+
+export function verifySessionToken(token: string): string | null {
+  const res = verifySessionTokenDetailed(token);
+  return res ? res.uid : null;
 }
 
 export function generateReferralCode(name: string): string {
@@ -155,18 +222,30 @@ export function ensureSubscriptionFreshness(user: AuthUser): AuthUser {
   return user;
 }
 
-export async function resolveAuthFromHeader(authHeader?: string): Promise<AuthUser | null> {
+export async function resolveAuthFromHeader(authHeader?: string): Promise<{ user: AuthUser; jti?: string } | null> {
   if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
   const token = authHeader.slice(7).trim();
   if (!token) return null;
 
   // 1. Check custom server HMAC session token
-  const localUid = verifySessionToken(token);
-  if (localUid) {
-    const u = getUserById(localUid);
+  const detailed = verifySessionTokenDetailed(token);
+  if (detailed) {
+    const u = getUserById(detailed.uid);
     if (u) {
-      db.prepare('UPDATE users SET last_active_at = ? WHERE id = ?').run(nowIso(), u.id);
-      return ensureSubscriptionFreshness(u);
+      const now = nowIso();
+      db.prepare('UPDATE users SET last_active_at = ? WHERE id = ?').run(now, u.id);
+      if (detailed.jti) {
+        try {
+          db.prepare('UPDATE eco_user_sessions SET last_seen_at = ? WHERE jti = ? AND user_id = ?').run(
+            now,
+            detailed.jti,
+            u.id
+          );
+        } catch {
+          // non-fatal
+        }
+      }
+      return { user: ensureSubscriptionFreshness(u), jti: detailed.jti };
     }
     return null;
   }
@@ -224,7 +303,7 @@ export async function resolveAuthFromHeader(authHeader?: string): Promise<AuthUs
       }
 
       const hydrated = getUserById(existing.id);
-      return hydrated ? ensureSubscriptionFreshness(hydrated) : null;
+      return hydrated ? { user: ensureSubscriptionFreshness(hydrated) } : null;
     } catch {
       return null;
     }
@@ -234,28 +313,32 @@ export async function resolveAuthFromHeader(authHeader?: string): Promise<AuthUs
 }
 
 export async function optionalAuth(req: AuthedRequest, _res: Response, next: NextFunction) {
-  req.user = (await resolveAuthFromHeader(req.headers.authorization)) || undefined;
+  const resolved = await resolveAuthFromHeader(req.headers.authorization);
+  req.user = resolved?.user;
+  req.sessionJti = resolved?.jti;
   next();
 }
 
 export async function requireAuth(req: AuthedRequest, res: Response, next: NextFunction) {
-  const user = await resolveAuthFromHeader(req.headers.authorization);
-  if (!user) {
+  const resolved = await resolveAuthFromHeader(req.headers.authorization);
+  if (!resolved) {
     return res.status(401).json({ success: false, message: 'Sign in required to access your account or payment workspace.' });
   }
-  req.user = user;
+  req.user = resolved.user;
+  req.sessionJti = resolved.jti;
   next();
 }
 
 export async function requireAdmin(req: AuthedRequest, res: Response, next: NextFunction) {
-  const user = await resolveAuthFromHeader(req.headers.authorization);
-  if (!user) {
+  const resolved = await resolveAuthFromHeader(req.headers.authorization);
+  if (!resolved) {
     return res.status(401).json({ success: false, message: 'Authentication required.' });
   }
-  if (user.role !== 'admin') {
+  if (resolved.user.role !== 'admin') {
     return res.status(403).json({ success: false, message: 'Administrator role required.' });
   }
-  req.user = user;
+  req.user = resolved.user;
+  req.sessionJti = resolved.jti;
   next();
 }
 

@@ -18,15 +18,27 @@ import {
   Layers,
   Code2,
   Lightbulb,
+  Video,
+  HelpCircle,
+  Users,
+  Zap,
 } from 'lucide-react';
 import Header from '../../components/Header';
 import Footer from '../../components/Footer';
 import TechTabs from '../../components/TechTabs';
+import VideoLectureShelf from '../../components/VideoLectureShelf';
+import FlashcardDeck from '../../components/FlashcardDeck';
+import StudyStreakBanner from '../../components/StudyStreakBanner';
+import FullMockSimulator from '../../components/FullMockSimulator';
+import QuizRoomsPanel from '../../components/QuizRoomsPanel';
+import { logStudyXp } from '../../utils/studyProgress';
+import { buildSubjectFlashcards, getVideoLessonsForSubject } from '../../data/learningMedia';
 import api from '../../services/api';
 import { useAuthStore } from '../../store/authStore';
+import { downloadCsv, saveOfflinePack } from '../../utils/platformState';
 
-type EduTab = 'cbt' | 'quizverse' | 'campus' | 'cyberrange' | 'skillincome';
-type ExamMode = 'study' | 'exam';
+type EduTab = 'cbt' | 'rooms' | 'quizverse' | 'campus' | 'cyberrange' | 'skillincome';
+type ExamMode = 'study' | 'videos' | 'flashcards' | 'exam' | 'mock';
 type SubjectCategoryFilter =
   | 'All'
   | 'Core'
@@ -266,8 +278,9 @@ export const EduversePage: React.FC<{ initialTab?: EduTab }> = ({ initialTab }) 
   const { user } = useAuthStore();
 
   const tabFromUrl = (searchParams.get('tab') as EduTab | null) || initialTab || 'cbt';
+  const roomFromUrl = searchParams.get('room') || '';
   const [activeTab, setActiveTab] = useState<EduTab>(
-    ['cbt', 'quizverse', 'campus', 'cyberrange', 'skillincome'].includes(tabFromUrl) ? tabFromUrl : 'cbt'
+    ['cbt', 'rooms', 'quizverse', 'campus', 'cyberrange', 'skillincome'].includes(tabFromUrl) ? tabFromUrl : 'cbt'
   );
 
   // Catalog & Exam / Study State
@@ -290,6 +303,16 @@ export const EduversePage: React.FC<{ initialTab?: EduTab }> = ({ initialTab }) 
 
   // CBT Exam State
   const [selectedSubjects, setSelectedSubjects] = useState<string[]>(['Use of English', 'Mathematics', 'Physics', 'Chemistry']);
+  const [examQuestionFilter, setExamQuestionFilter] = useState<'ALL' | 'JAMB' | 'WAEC'>('ALL');
+  const [adaptiveQuestions, setAdaptiveQuestions] = useState<CbtQuestion[] | null>(null);
+  const [adaptiveMeta, setAdaptiveMeta] = useState<{
+    mode: string;
+    attemptCountAnalyzed: number;
+    weakSubjects: Array<{ subject: string; accuracy: number; correct: number; total: number }>;
+    weakTopics: Array<{ subject: string; topic: string; accuracy: number; correct: number; total: number }>;
+  } | null>(null);
+  const [adaptiveLoading, setAdaptiveLoading] = useState(false);
+  const [timerLimitMin, setTimerLimitMin] = useState<number>(0); // 0 = elapsed stopwatch
   const [answers, setAnswers] = useState<Record<string, number>>({});
   const [flagged, setFlagged] = useState<Record<string, boolean>>({});
   const [cbtSeconds, setCbtSeconds] = useState(0);
@@ -374,7 +397,7 @@ export const EduversePage: React.FC<{ initialTab?: EduTab }> = ({ initialTab }) 
   }, [user]);
 
   useEffect(() => {
-    if (activeTab !== 'cbt' || examMode !== 'study') return;
+    if (activeTab !== 'cbt' || (examMode !== 'study' && examMode !== 'videos' && examMode !== 'flashcards')) return;
     setStudyLoading(true);
     setStudyTopicFilter('All');
     api
@@ -407,8 +430,22 @@ export const EduversePage: React.FC<{ initialTab?: EduTab }> = ({ initialTab }) 
   }, [subjectCatalog, examBoard, categoryFilter, subjectSearch]);
 
   const activeQuestions = useMemo(() => {
-    return bank.filter((q) => (selectedSubjects.length ? selectedSubjects.includes(q.subject) : true));
-  }, [bank, selectedSubjects]);
+    if (adaptiveQuestions && adaptiveQuestions.length > 0) return adaptiveQuestions;
+    const bySub = bank.filter((q) => (selectedSubjects.length ? selectedSubjects.includes(q.subject) : true));
+    if (examQuestionFilter === 'ALL') return bySub;
+    const matched = bySub.filter((q) => q.board === examQuestionFilter || q.board === 'BOTH');
+    return matched.length > 0 ? matched : bySub;
+  }, [bank, selectedSubjects, examQuestionFilter, adaptiveQuestions]);
+
+  const activeVideoLessons = useMemo(() => {
+    if (!studyData?.subject) return [];
+    return getVideoLessonsForSubject(studyData.subject.name, studyData.subject.category, examBoard);
+  }, [studyData, examBoard]);
+
+  const activeFlashcards = useMemo(() => {
+    if (!studyData?.subject) return [];
+    return buildSubjectFlashcards(studyData.subject, studyData.questions);
+  }, [studyData]);
 
   const studyTopics = useMemo(() => {
     const list = studyData?.questions || [];
@@ -436,7 +473,7 @@ export const EduversePage: React.FC<{ initialTab?: EduTab }> = ({ initialTab }) 
 
   useEffect(() => {
     const q = searchParams.get('tab') as EduTab | null;
-    if (q && ['cbt', 'quizverse', 'campus', 'cyberrange', 'skillincome'].includes(q)) {
+    if (q && ['cbt', 'rooms', 'quizverse', 'campus', 'cyberrange', 'skillincome'].includes(q)) {
       setActiveTab(q);
     } else if (!q && initialTab) {
       setActiveTab(initialTab);
@@ -482,6 +519,40 @@ export const EduversePage: React.FC<{ initialTab?: EduTab }> = ({ initialTab }) 
     setMsg(`Loaded ${combo.course} (${examBoard}) combination: ${picks.join(', ')}.`);
   };
 
+  const handleGenerateAdaptive = async () => {
+    setAdaptiveLoading(true);
+    setErr('');
+    setMsg('');
+    try {
+      const res = await api.post('/eco/eduverse/adaptive', {
+        board: examBoard,
+        subjects: selectedSubjects,
+        count: 12,
+      });
+      setAdaptiveQuestions(res.data.questions || []);
+      setAdaptiveMeta({
+        mode: res.data.mode || 'diagnostic',
+        attemptCountAnalyzed: res.data.attemptCountAnalyzed || 0,
+        weakSubjects: res.data.weakSubjects || [],
+        weakTopics: res.data.weakTopics || [],
+      });
+      setAnswers({});
+      setFlagged({});
+      setCbtResult(null);
+      setCbtSeconds(0);
+      setExamMode('exam');
+      setMsg(
+        res.data.mode === 'weak_targeted'
+          ? `Adaptive CBT ready! Targeted your lowest-scoring topics across ${res.data.attemptCountAnalyzed} past attempt(s).`
+          : 'No low-score history yet — loaded a balanced diagnostic CBT drill to map your strengths.'
+      );
+    } catch (error: any) {
+      setErr(error?.response?.data?.message || 'Unable to generate adaptive CBT.');
+    } finally {
+      setAdaptiveLoading(false);
+    }
+  };
+
   const handleGradeCbt = async () => {
     setErr('');
     try {
@@ -493,6 +564,8 @@ export const EduversePage: React.FC<{ initialTab?: EduTab }> = ({ initialTab }) 
         durationSec: cbtSeconds || 30,
       });
       setCbtResult(res.data);
+      const earned = Math.max(10, Number(res.data.score || 0) * 5 + 10);
+      logStudyXp(earned, `${examBoard} CBT (${res.data.percentage}%)`, 'EduVerse CBT');
     } catch (error: any) {
       setErr(error?.response?.data?.message || 'Unable to grade CBT exam.');
     }
@@ -589,17 +662,27 @@ export const EduversePage: React.FC<{ initialTab?: EduTab }> = ({ initialTab }) 
               Complete syllabus notes, formulas, past-exam-style worked Q&amp;A across Core, Sciences, Humanities, Business &amp; Trade subjects, timed CBT exams, and 8 hands-on defensive labs.
             </p>
           </div>
-          <Link
-            to="/academy"
-            className="inline-flex min-h-[42px] items-center rounded-xl border border-[#E2E8F0] dark:border-[#1E252E] bg-[#FFFFFF] dark:bg-[#11151B] px-4 text-xs font-semibold hover:border-[#059669]/50 whitespace-nowrap shrink-0"
-          >
-            Open Cyber Academy →
-          </Link>
+          <div className="flex flex-wrap gap-2 shrink-0">
+            <Link
+              to="/guides?tool=eduverse"
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[#E2E8F0] dark:border-[#1E252E] bg-[#FFFFFF] dark:bg-[#11151B] px-3.5 text-xs font-semibold hover:border-[#059669]/50 whitespace-nowrap"
+            >
+              <HelpCircle size={14} className="text-[#059669] dark:text-[#10B981]" />
+              <span>Tool Guide</span>
+            </Link>
+            <Link
+              to="/academy"
+              className="inline-flex min-h-[42px] items-center rounded-xl border border-[#E2E8F0] dark:border-[#1E252E] bg-[#FFFFFF] dark:bg-[#11151B] px-4 text-xs font-semibold hover:border-[#059669]/50 whitespace-nowrap"
+            >
+              Open Cyber Academy →
+            </Link>
+          </div>
         </div>
 
         <TechTabs
           tabs={[
             { id: 'cbt', label: 'JAMB / WAEC Study & CBT', icon: BookOpen },
+            { id: 'rooms', label: 'Study Rooms', icon: Users },
             { id: 'cyberrange', label: `Cyber Range (${solvedLabsCount}/${CYBER_RANGE_LABS.length})`, icon: Shield },
             { id: 'quizverse', label: 'QuizVerse Creator', icon: Plus },
             { id: 'campus', label: 'Campus School Ops', icon: Building2 },
@@ -609,6 +692,9 @@ export const EduversePage: React.FC<{ initialTab?: EduTab }> = ({ initialTab }) 
           onChange={switchTab}
           ariaLabel="EduVerse and Campus sections"
         />
+
+        {/* Site-Wide Daily Streak, XP Goal & Spaced-Repetition Tracker */}
+        <StudyStreakBanner compact />
 
         {err && (
           <div className="rounded-xl border border-[#B91C1C]/30 bg-[#FEF2F2] dark:bg-[#EF4444]/10 p-3.5 text-xs text-[#B91C1C] dark:text-[#FCA5A5] flex items-center gap-2">
@@ -646,29 +732,27 @@ export const EduversePage: React.FC<{ initialTab?: EduTab }> = ({ initialTab }) 
                   ))}
                 </div>
 
-                <div className="flex items-center gap-1 rounded-xl border border-[#E2E8F0] dark:border-[#1E252E] bg-[#F8FAFC] dark:bg-[#090B0E] p-1">
-                  <button
-                    type="button"
-                    onClick={() => setExamMode('study')}
-                    className={`min-h-[34px] rounded-lg px-3.5 text-xs font-semibold cursor-pointer ${
-                      examMode === 'study'
-                        ? 'bg-[#FFFFFF] dark:bg-[#11151B] text-[#059669] dark:text-[#10B981] shadow-sm'
-                        : 'text-[#64748B] dark:text-[#94A3B8]'
-                    }`}
-                  >
-                    Study Guide &amp; Q&amp;A
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setExamMode('exam')}
-                    className={`min-h-[34px] rounded-lg px-3.5 text-xs font-semibold cursor-pointer ${
-                      examMode === 'exam'
-                        ? 'bg-[#FFFFFF] dark:bg-[#11151B] text-[#059669] dark:text-[#10B981] shadow-sm'
-                        : 'text-[#64748B] dark:text-[#94A3B8]'
-                    }`}
-                  >
-                    Timed CBT Exam ({activeQuestions.length} Qs)
-                  </button>
+                <div className="flex flex-wrap items-center gap-1 rounded-xl border border-[#E2E8F0] dark:border-[#1E252E] bg-[#F8FAFC] dark:bg-[#090B0E] p-1">
+                  {([
+                    { id: 'study', label: 'Study Guide' },
+                    { id: 'videos', label: 'Video Lectures' },
+                    { id: 'flashcards', label: 'Flashcards' },
+                    { id: 'exam', label: `Timed CBT (${activeQuestions.length})` },
+                    { id: 'mock', label: 'Full Mock' },
+                  ] as const).map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setExamMode(m.id)}
+                      className={`min-h-[34px] rounded-lg px-3 text-xs font-semibold cursor-pointer transition-colors ${
+                        examMode === m.id
+                          ? 'bg-[#FFFFFF] dark:bg-[#11151B] text-[#059669] dark:text-[#10B981] shadow-sm'
+                          : 'text-[#64748B] dark:text-[#94A3B8]'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
                 </div>
               </div>
 
@@ -744,14 +828,14 @@ export const EduversePage: React.FC<{ initialTab?: EduTab }> = ({ initialTab }) 
                 <div className="max-h-[480px] overflow-y-auto space-y-1.5 pr-1">
                   {filteredCatalog.map((sub) => {
                     const isActive =
-                      examMode === 'study' ? activeStudySubject === sub.name : selectedSubjects.includes(sub.name);
+                      examMode !== 'exam' ? activeStudySubject === sub.name : selectedSubjects.includes(sub.name);
                     const isCompulsory = sub.compulsoryFor?.includes(examBoard);
                     return (
                       <button
                         key={sub.id}
                         type="button"
                         onClick={() =>
-                          examMode === 'study' ? setActiveStudySubject(sub.name) : toggleSubject(sub.name)
+                          examMode !== 'exam' ? setActiveStudySubject(sub.name) : toggleSubject(sub.name)
                         }
                         className={`w-full text-left rounded-xl border px-3 py-2.5 transition-colors cursor-pointer ${
                           isActive
@@ -805,19 +889,57 @@ export const EduversePage: React.FC<{ initialTab?: EduTab }> = ({ initialTab }) 
                               {studyData.subject.overview}
                             </p>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedSubjects([studyData.subject.name]);
-                              setExamMode('exam');
-                              setCbtResult(null);
-                              setAnswers({});
-                              setCbtSeconds(0);
-                            }}
-                            className="min-h-[40px] rounded-xl bg-[#059669] dark:bg-[#10B981] px-4 text-xs font-semibold text-white dark:text-[#06150E] cursor-pointer shrink-0"
-                          >
-                            Practice CBT ({studyData.subject.questionCount} Qs)
-                          </button>
+                          <div className="flex flex-wrap gap-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => setExamMode('videos')}
+                              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#E2E8F0] dark:border-[#1E252E] px-3.5 text-xs font-semibold cursor-pointer hover:border-[#059669]/50"
+                            >
+                              <Video size={14} className="text-[#059669] dark:text-[#10B981]" />
+                              <span>Watch Lectures</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setExamMode('flashcards')}
+                              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#E2E8F0] dark:border-[#1E252E] px-3.5 text-xs font-semibold cursor-pointer hover:border-[#059669]/50"
+                            >
+                              <Layers size={14} className="text-[#059669] dark:text-[#10B981]" />
+                              <span>Flashcards ({activeFlashcards.length})</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedSubjects([studyData.subject.name]);
+                                setExamMode('exam');
+                                setCbtResult(null);
+                                setAnswers({});
+                                setCbtSeconds(0);
+                              }}
+                              className="min-h-[40px] rounded-xl bg-[#059669] dark:bg-[#10B981] px-4 text-xs font-semibold text-white dark:text-[#06150E] cursor-pointer"
+                            >
+                              Practice CBT ({studyData.subject.questionCount} Qs)
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (!studyData) return;
+                                try {
+                                  saveOfflinePack({
+                                    id: `edu-${studyData.subject.id}`,
+                                    title: `${studyData.subject.name} Study Notes`,
+                                    category: 'study',
+                                    payload: studyData.subject,
+                                  });
+                                  setMsg(`Saved "${studyData.subject.name}" to your Offline Packs (Settings).`);
+                                } catch (e) {
+                                  setErr(e instanceof Error ? e.message : 'Unable to cache offline pack.');
+                                }
+                              }}
+                              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#E2E8F0] dark:border-[#1E252E] bg-[#F8FAFC] dark:bg-[#090B0E] px-3 text-[11px] font-semibold cursor-pointer hover:border-[#059669]/50"
+                            >
+                              Save Offline
+                            </button>
+                          </div>
                         </div>
 
                         <div className="grid gap-3 sm:grid-cols-2 text-xs">
@@ -900,6 +1022,13 @@ export const EduversePage: React.FC<{ initialTab?: EduTab }> = ({ initialTab }) 
                           </div>
                         )}
                       </div>
+
+                      {/* Inline Video Lecture Player inside Study Guide */}
+                      <VideoLectureShelf
+                        heading={`${studyData.subject.name} — Video Lectures`}
+                        lessons={activeVideoLessons}
+                        compact
+                      />
 
                       {/* Worked Practice Questions */}
                       <div className="rounded-2xl border border-[#E2E8F0] dark:border-[#1E252E] bg-[#FFFFFF] dark:bg-[#11151B] p-5 space-y-4">
@@ -1015,24 +1144,191 @@ export const EduversePage: React.FC<{ initialTab?: EduTab }> = ({ initialTab }) 
                       </div>
                     </>
                   )
+                ) : examMode === 'videos' ? (
+                  studyLoading || !studyData ? (
+                    <div className="rounded-2xl border border-[#E2E8F0] dark:border-[#1E252E] bg-[#FFFFFF] dark:bg-[#11151B] p-8 text-center text-xs text-[#64748B] dark:text-[#94A3B8]">
+                      Loading video lectures...
+                    </div>
+                  ) : (
+                    <div className="space-y-4">
+                      <VideoLectureShelf
+                        heading={`${studyData.subject.name} (${examBoard}) — Video Lectures`}
+                        subtitle="Verified embedded lectures from leading open educators plus curated YouTube search playlists tailored to Nigerian WAEC & JAMB exams."
+                        lessons={activeVideoLessons}
+                      />
+                      <div className="rounded-2xl border border-[#E2E8F0] dark:border-[#1E252E] bg-[#FFFFFF] dark:bg-[#11151B] p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+                        <span className="text-[#475569] dark:text-[#94A3B8]">
+                          Finished watching? Reinforce recall with flashcards or sit a timed CBT drill.
+                        </span>
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setExamMode('flashcards')}
+                            className="min-h-[36px] rounded-lg border border-[#E2E8F0] dark:border-[#1E252E] px-3 font-semibold cursor-pointer"
+                          >
+                            Open Flashcards ({activeFlashcards.length})
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedSubjects([studyData.subject.name]);
+                              setExamMode('exam');
+                              setCbtResult(null);
+                              setAnswers({});
+                              setCbtSeconds(0);
+                            }}
+                            className="min-h-[36px] rounded-lg bg-[#059669] dark:bg-[#10B981] px-3 font-semibold text-white dark:text-[#06150E] cursor-pointer"
+                          >
+                            Start CBT Practice
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )
+                ) : examMode === 'flashcards' ? (
+                  studyLoading || !studyData ? (
+                    <div className="rounded-2xl border border-[#E2E8F0] dark:border-[#1E252E] bg-[#FFFFFF] dark:bg-[#11151B] p-8 text-center text-xs text-[#64748B] dark:text-[#94A3B8]">
+                      Preparing flashcards for {activeStudySubject}...
+                    </div>
+                  ) : (
+                    <div className="space-y-4">
+                      <FlashcardDeck
+                        deckId={`edu-${studyData.subject.id}`}
+                        title={`${studyData.subject.name} Flashcards`}
+                        cards={activeFlashcards}
+                      />
+                      <div className="rounded-2xl border border-[#E2E8F0] dark:border-[#1E252E] bg-[#FFFFFF] dark:bg-[#11151B] p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+                        <span className="text-[#475569] dark:text-[#94A3B8]">
+                          Your mastery progress saves automatically on this device. Ready to test under exam timing?
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedSubjects([studyData.subject.name]);
+                            setExamMode('exam');
+                            setCbtResult(null);
+                            setAnswers({});
+                            setCbtSeconds(0);
+                          }}
+                          className="min-h-[36px] rounded-lg bg-[#059669] dark:bg-[#10B981] px-3.5 font-semibold text-white dark:text-[#06150E] cursor-pointer"
+                        >
+                          Take {studyData.subject.name} CBT →
+                        </button>
+                      </div>
+                    </div>
+                  )
+                ) : examMode === 'mock' ? (
+                  <FullMockSimulator
+                    availableSubjects={subjectCatalog.map((s) => s.name)}
+                    defaultBoard={examBoard}
+                    candidateName={user?.full_name || 'Candidate'}
+                  />
                 ) : (
                   /* TIMED CBT EXAM MODE */
                   <div className="space-y-4">
                     <div className="rounded-2xl border border-[#E2E8F0] dark:border-[#1E252E] bg-[#FFFFFF] dark:bg-[#11151B] p-4 space-y-3">
                       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <div className="font-semibold">
-                          Selected ({selectedSubjects.length}):{' '}
-                          <span className="font-normal text-[#64748B] dark:text-[#94A3B8]">
-                            {selectedSubjects.join(', ')}
-                          </span>
+                        <div className="font-semibold flex flex-wrap items-center gap-2">
+                          {adaptiveQuestions ? (
+                            <>
+                              <span className="inline-flex items-center gap-1 rounded-md bg-[#FEF3C7] dark:bg-[#F59E0B]/15 px-2 py-0.5 font-mono text-[10px] font-bold text-[#B45309] dark:text-[#FBBF24]">
+                                <Zap size={11} />
+                                {adaptiveMeta?.mode === 'weak_targeted' ? 'Adaptive Weak-Topic Drill' : 'Diagnostic Drill'}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setAdaptiveQuestions(null);
+                                  setAdaptiveMeta(null);
+                                }}
+                                className="text-[11px] font-semibold text-[#64748B] underline cursor-pointer"
+                              >
+                                Exit Adaptive
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <span>Selected ({selectedSubjects.length}):</span>
+                              <span className="font-normal text-[#64748B] dark:text-[#94A3B8]">
+                                {selectedSubjects.join(', ')}
+                              </span>
+                            </>
+                          )}
                         </div>
                         <div className="inline-flex items-center gap-1.5 font-mono tabular-nums text-[#059669] dark:text-[#10B981]">
                           <Clock size={14} />
                           <span>
-                            {Math.floor(cbtSeconds / 60)}m {String(cbtSeconds % 60).padStart(2, '0')}s · {answeredCount}/{activeQuestions.length} answered
+                            {timerLimitMin > 0 ? (() => {
+                              const rem = Math.max(0, timerLimitMin * 60 - cbtSeconds);
+                              return `${Math.floor(rem / 60)}m ${String(rem % 60).padStart(2, '0')}s left`;
+                            })() : `${Math.floor(cbtSeconds / 60)}m ${String(cbtSeconds % 60).padStart(2, '0')}s`}{' '}
+                            · {answeredCount}/{activeQuestions.length} answered
                           </span>
                         </div>
                       </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E2E8F0] dark:border-[#1E252E]">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[10px] font-mono uppercase tracking-wider text-[#64748B] mr-1">Pool:</span>
+                          {(['ALL', 'JAMB', 'WAEC'] as const).map((f) => (
+                            <button
+                              key={f}
+                              type="button"
+                              onClick={() => {
+                                setExamQuestionFilter(f);
+                                setCbtResult(null);
+                              }}
+                              className={`rounded-md px-2 py-1 text-[10px] font-semibold cursor-pointer ${
+                                examQuestionFilter === f
+                                  ? 'bg-[#059669] dark:bg-[#10B981] text-white dark:text-[#06150E]'
+                                  : 'border border-[#E2E8F0] dark:border-[#1E252E] text-[#64748B]'
+                              }`}
+                            >
+                              {f === 'ALL' ? 'Mixed (Best Coverage)' : `${f} Style Only`}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[10px] font-mono uppercase tracking-wider text-[#64748B] mr-1">Timer:</span>
+                          {[0, 15, 30, 60].map((m) => (
+                            <button
+                              key={m}
+                              type="button"
+                              onClick={() => {
+                                setTimerLimitMin(m);
+                                setCbtSeconds(0);
+                              }}
+                              className={`rounded-md px-2 py-1 text-[10px] font-semibold cursor-pointer ${
+                                timerLimitMin === m
+                                  ? 'bg-[#059669] dark:bg-[#10B981] text-white dark:text-[#06150E]'
+                                  : 'border border-[#E2E8F0] dark:border-[#1E252E] text-[#64748B]'
+                              }`}
+                            >
+                              {m === 0 ? 'Stopwatch' : `${m}m`}
+                            </button>
+                          ))}
+                          <button
+                            type="button"
+                            disabled={adaptiveLoading}
+                            onClick={handleGenerateAdaptive}
+                            className="ml-1 inline-flex items-center gap-1 rounded-md border border-[#F59E0B]/50 bg-[#FEF3C7]/60 dark:bg-[#F59E0B]/10 px-2.5 py-1 text-[10px] font-semibold text-[#B45309] dark:text-[#FBBF24] cursor-pointer hover:bg-[#F59E0B]/20"
+                          >
+                            <Zap size={11} />
+                            <span>{adaptiveLoading ? 'Analyzing...' : 'Target Weak Topics'}</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {adaptiveMeta && adaptiveMeta.weakSubjects.length > 0 && (
+                        <div className="rounded-xl border border-[#F59E0B]/30 bg-[#FEF3C7]/30 dark:bg-[#F59E0B]/5 p-3 text-[11px] flex flex-wrap items-center gap-2">
+                          <span className="font-mono font-bold text-[#B45309] dark:text-[#FBBF24]">Weakest Areas:</span>
+                          {adaptiveMeta.weakSubjects.slice(0, 4).map((w) => (
+                            <span key={w.subject} className="rounded-md bg-white/80 dark:bg-[#11151B] border border-[#E2E8F0] dark:border-[#1E252E] px-2 py-0.5 font-mono">
+                              {w.subject}: {w.accuracy}%
+                            </span>
+                          ))}
+                        </div>
+                      )}
 
                       {!cbtResult && activeQuestions.length > 0 && (
                         <div className="flex flex-wrap gap-1.5">
@@ -1214,6 +1510,15 @@ export const EduversePage: React.FC<{ initialTab?: EduTab }> = ({ initialTab }) 
           </div>
         )}
 
+        {/* TAB: LIVE STUDY GROUPS & PEER QUIZ CHALLENGES */}
+        {activeTab === 'rooms' && (
+          <QuizRoomsPanel
+            availableSubjects={subjectCatalog.map((s) => s.name)}
+            defaultName={user?.full_name || ''}
+            initialRoomCode={roomFromUrl}
+          />
+        )}
+
         {/* TAB 2: EXPANDED CYBER RANGE SAFE LABS (8 LABS) */}
         {activeTab === 'cyberrange' && (
           <div className="space-y-5">
@@ -1297,7 +1602,12 @@ export const EduversePage: React.FC<{ initialTab?: EduTab }> = ({ initialTab }) 
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => setCrChecked((p) => ({ ...p, [lab.id]: true }))}
+                        onClick={() => {
+                          setCrChecked((p) => ({ ...p, [lab.id]: true }));
+                          if (crChoice[lab.id] === lab.correct) {
+                            logStudyXp(20, `Cyber Range: ${lab.track}`, 'Cyber Range');
+                          }
+                        }}
                         className="inline-flex min-h-[40px] items-center rounded-xl bg-[#059669] dark:bg-[#10B981] px-4 text-xs font-semibold text-white dark:text-[#06150E] cursor-pointer"
                       >
                         Verify Defense Fix
@@ -1457,8 +1767,44 @@ export const EduversePage: React.FC<{ initialTab?: EduTab }> = ({ initialTab }) 
             </form>
 
             <div className="lg:col-span-7 rounded-2xl border border-[#E2E8F0] dark:border-[#1E252E] bg-[#FFFFFF] dark:bg-[#11151B] overflow-hidden h-fit">
-              <div className="border-b border-[#E2E8F0] dark:border-[#1E252E] px-5 py-3.5 text-sm font-bold">
-                Registered Campus Records ({campusRecords.length})
+              <div className="border-b border-[#E2E8F0] dark:border-[#1E252E] px-5 py-3.5 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-sm font-bold">Registered Campus Records ({campusRecords.length})</span>
+                {campusRecords.length > 0 && (
+                  <div className="flex items-center gap-2 print:hidden">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        downloadCsv(
+                          `campus-records-${new Date().toISOString().slice(0, 10)}.csv`,
+                          ['School', 'Class', 'Student', 'Admission No', 'Subject', 'Attendance Present', 'Attendance Total', 'CA', 'Exam', 'Total', 'Fees'],
+                          campusRecords.map((r) => [
+                            r.school_name,
+                            r.class_name,
+                            r.student_name,
+                            r.admission_no,
+                            r.subject,
+                            r.attendance_present,
+                            r.attendance_total,
+                            r.ca_score,
+                            r.exam_score,
+                            r.ca_score + r.exam_score,
+                            r.fee_status,
+                          ])
+                        )
+                      }
+                      className="inline-flex min-h-[32px] items-center rounded-lg border border-[#E2E8F0] dark:border-[#1E252E] px-2.5 text-[11px] font-semibold cursor-pointer"
+                    >
+                      Export CSV
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => window.print()}
+                      className="inline-flex min-h-[32px] items-center rounded-lg border border-[#E2E8F0] dark:border-[#1E252E] px-2.5 text-[11px] font-semibold cursor-pointer"
+                    >
+                      Print
+                    </button>
+                  </div>
+                )}
               </div>
               {campusRecords.length === 0 ? (
                 <div className="p-6 text-xs text-[#64748B] dark:text-[#94A3B8]">

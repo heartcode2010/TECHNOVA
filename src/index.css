@@ -88,10 +88,38 @@
   animation: fadeSlideIn 160ms var(--ease-expo) forwards;
 }
 
+/* Inviting tactile hover lift for flagship cards */
+.tn-card-lift {
+  transition: transform 200ms var(--ease-expo), box-shadow 200ms var(--ease-expo), border-color 200ms var(--ease-expo);
+}
+.tn-card-lift:hover {
+  transform: translateY(-2px);
+}
+
+.text-balance {
+  text-wrap: balance;
+}
+
+@media print {
+  header, aside, footer, .print\:hidden {
+    display: none !important;
+  }
+  body {
+    padding-left: 0 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-sheet-up,
-  .animate-screen-enter {
+  .animate-screen-enter,
+  .tn-card-lift {
     animation: none !important;
+    transition-duration: 0.01ms !important;
+  }
+  .tn-card-lift:hover {
+    transform: none !important;
   }
   * {
     scroll-behavior: auto !important;
