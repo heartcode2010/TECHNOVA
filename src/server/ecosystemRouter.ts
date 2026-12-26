@@ -8,6 +8,17 @@ import { db, nowIso, getSetting, writeAuditLog } from './commerceDb';
 import { getGeminiClient } from './geminiClient';
 import { deductAiCreditsIdempotent } from './commerceRoutes';
 import { optionalAuth, requireAuth, type AuthedRequest } from './authService';
+import {
+  ALL_CBT_QUESTIONS,
+  COURSE_COMBINATION_PRESETS,
+  ENRICHED_SUBJECT_CATALOG,
+  JAMB_SUBJECT_COUNT,
+  WAEC_SUBJECT_COUNT,
+  getQuestionsForExam,
+  getSubjectByNameOrId,
+  type CbtQuestion,
+  type ExamBoard,
+} from './examBank';
 
 // ================= DATABASE SCHEMA =================
 db.exec(`
@@ -672,155 +683,8 @@ const ARENA_CHALLENGES: Array<ArenaChallengeDef & { correctAnswer: string; expla
   },
 ];
 
-// ================= DETERMINISTIC WAEC / JAMB / TECH CBT BANK =================
-export interface CbtQuestion {
-  id: string;
-  board: 'WAEC' | 'JAMB' | 'Tech';
-  subject: string;
-  topic: string;
-  question: string;
-  options: string[];
-  correctIndex: number;
-  explanation: string;
-}
-
-const CBT_QUESTION_BANK: CbtQuestion[] = [
-  // Use of English
-  {
-    id: 'eng-1',
-    board: 'JAMB',
-    subject: 'Use of English',
-    topic: 'Lexis & Structure',
-    question: 'Neither the class captain nor the prefects ______ aware of the rescheduled examination hall.',
-    options: ['was', 'were', 'is', 'has been'],
-    correctIndex: 1,
-    explanation: 'With "neither ... nor", the verb agrees with the nearer noun phrase ("the prefects" — plural), so "were" is correct.',
-  },
-  {
-    id: 'eng-2',
-    board: 'WAEC',
-    subject: 'Use of English',
-    topic: 'Idioms & Usage',
-    question: 'Choose the interpretation closest in meaning: "Ada decided to turn over a new leaf after her first semester results."',
-    options: ['Transfer to another school', 'Adopt much better habits and behaviour', 'Tear up her lecture notes', 'Study Botany instead of Law'],
-    correctIndex: 1,
-    explanation: '"To turn over a new leaf" means to make a fresh, improved start in behaviour or effort.',
-  },
-  {
-    id: 'eng-3',
-    board: 'JAMB',
-    subject: 'Use of English',
-    topic: 'Antonyms',
-    question: 'Select the option NEAREST in opposite meaning to the capitalized word: "His presentation was remarkably LUCID."',
-    options: ['Bright', 'Obscure', 'Concise', 'Eager'],
-    correctIndex: 1,
-    explanation: '"Lucid" means clear and easy to understand; its antonym here is "Obscure".',
-  },
-  // Mathematics
-  {
-    id: 'mth-1',
-    board: 'WAEC',
-    subject: 'Mathematics',
-    topic: 'Algebra & Logarithms',
-    question: 'If log₁₀(x) = 3, what is the value of x + 250?',
-    options: ['280', '1030', '1250', '350'],
-    correctIndex: 2,
-    explanation: 'log₁₀(x) = 3 implies x = 10³ = 1000. Therefore x + 250 = 1250.',
-  },
-  {
-    id: 'mth-2',
-    board: 'JAMB',
-    subject: 'Mathematics',
-    topic: 'Indices',
-    question: 'Solve for k if 2^(k + 1) = 32.',
-    options: ['3', '4', '5', '6'],
-    correctIndex: 1,
-    explanation: '32 = 2⁵, so k + 1 = 5, which gives k = 4.',
-  },
-  {
-    id: 'mth-3',
-    board: 'WAEC',
-    subject: 'Mathematics',
-    topic: 'Probability',
-    question: 'A bag holds 4 green balls and 6 blue balls. What is the probability of picking a green ball at random?',
-    options: ['2/5', '3/5', '1/4', '2/3'],
-    correctIndex: 0,
-    explanation: 'Total balls = 10. Probability = 4/10 = 2/5.',
-  },
-  // Physics
-  {
-    id: 'phy-1',
-    board: 'JAMB',
-    subject: 'Physics',
-    topic: 'Electricity',
-    question: 'An inverter draws 5 A from a 24 V battery bank for 10 seconds. How much electrical energy is delivered?',
-    options: ['120 J', '1200 J', '240 J', '48 J'],
-    correctIndex: 1,
-    explanation: 'Electrical energy E = I × V × t = 5 × 24 × 10 = 1200 J.',
-  },
-  {
-    id: 'phy-2',
-    board: 'WAEC',
-    subject: 'Physics',
-    topic: 'Waves & Optics',
-    question: 'Which property of a wave remains constant when light travels from air into glass?',
-    options: ['Wavelength', 'Speed', 'Frequency', 'Angle of path'],
-    correctIndex: 2,
-    explanation: 'Refraction changes wave speed and wavelength, while frequency depends solely on the source and stays constant.',
-  },
-  // Chemistry
-  {
-    id: 'chm-1',
-    board: 'WAEC',
-    subject: 'Chemistry',
-    topic: 'Periodic Table',
-    question: 'Elements in the same vertical group of the Periodic Table share the same number of:',
-    options: ['Neutrons', 'Valence electrons', 'Electron shells', 'Nucleons'],
-    correctIndex: 1,
-    explanation: 'Group number corresponds to the number of outermost (valence) electrons for main-group elements.',
-  },
-  {
-    id: 'chm-2',
-    board: 'JAMB',
-    subject: 'Chemistry',
-    topic: 'Acids & Bases',
-    question: 'What gas is evolved when dilute hydrochloric acid reacts with zinc granules?',
-    options: ['Oxygen', 'Chlorine', 'Hydrogen', 'Carbon (IV) oxide'],
-    correctIndex: 2,
-    explanation: 'Zn + 2HCl → ZnCl₂ + H₂↑ (Hydrogen gas).',
-  },
-  // Economics / Civic / Computer Studies
-  {
-    id: 'eco-1',
-    board: 'JAMB',
-    subject: 'Economics',
-    topic: 'Public Finance',
-    question: 'A tax whose percentage rate increases as the taxpayer’s income rises is called a:',
-    options: ['Regressive tax', 'Proportional tax', 'Progressive tax', 'Excise duty'],
-    correctIndex: 2,
-    explanation: 'Progressive taxation applies a higher marginal rate to higher income brackets.',
-  },
-  {
-    id: 'civ-1',
-    board: 'WAEC',
-    subject: 'Civic Education',
-    topic: 'Digital Rights & Rule of Law',
-    question: 'Under the principle of the rule of law, who is subject to the constitution?',
-    options: ['Only private citizens', 'Only civil servants', 'Every citizen and government official equally', 'Only elected lawmakers'],
-    correctIndex: 2,
-    explanation: 'Supremacy of the law and equality before the law bind both citizens and state officials.',
-  },
-  {
-    id: 'cmp-1',
-    board: 'WAEC',
-    subject: 'Computer Studies',
-    topic: 'Networks & Security',
-    question: 'Which protocol encrypts web traffic between a browser and server using digital certificates?',
-    options: ['HTTP', 'FTP', 'HTTPS (TLS)', 'Telnet'],
-    correctIndex: 2,
-    explanation: 'HTTPS layers HTTP over TLS to provide confidentiality and server identity verification.',
-  },
-];
+// Full JAMB UTME (25 subjects) & WAEC WASSCE (44 subjects) catalog and bank
+// are loaded from ./examBank (ALL_CBT_QUESTIONS, ENRICHED_SUBJECT_CATALOG).
 
 // ================= CIVICTECH OFFICIAL PORTALS =================
 const CIVICTECH_PORTALS = [
@@ -1159,23 +1023,75 @@ export function createEcosystemRouter() {
 
   // ================= 3. QUIZVERSE, EDUVERSE (WAEC/JAMB CBT) & CAMPUS =================
   router.get('/eduverse/cbt', optionalAuth, (req: AuthedRequest, res) => {
-    const subjects = Array.from(new Set(CBT_QUESTION_BANK.map((q) => q.subject)));
+    const boardParam = String(req.query?.board || '').toUpperCase();
+    const board: ExamBoard | undefined = boardParam === 'JAMB' || boardParam === 'WAEC' ? boardParam : undefined;
+    const subjectsParam = typeof req.query?.subjects === 'string' && req.query.subjects.trim()
+      ? req.query.subjects.split(',').map((s) => s.trim()).filter(Boolean)
+      : undefined;
+    const difficulty = typeof req.query?.difficulty === 'string' ? req.query.difficulty.trim() : undefined;
+
+    const subjects = ENRICHED_SUBJECT_CATALOG.map((s) => s.name);
+    const filteredQuestions =
+      board || subjectsParam || difficulty
+        ? getQuestionsForExam({ board, subjects: subjectsParam, difficulty })
+        : ALL_CBT_QUESTIONS;
+
     const customQuizzes = db.prepare('SELECT * FROM eco_quizverse_quizzes WHERE is_published = 1 ORDER BY created_at DESC LIMIT 30').all();
     const recentAttempts = db
       .prepare('SELECT * FROM eco_quizverse_attempts ORDER BY created_at DESC LIMIT 20')
       .all();
 
-    const safeBank = CBT_QUESTION_BANK.map(({ correctIndex: _c, explanation: _e, ...q }) => q);
-    res.json({ success: true, subjects, bank: safeBank, customQuizzes, recentAttempts });
+    const safeBank = filteredQuestions.map(({ correctIndex: _c, explanation: _e, workingSteps: _w, ...q }) => q);
+    res.json({
+      success: true,
+      subjects,
+      subjectCatalog: ENRICHED_SUBJECT_CATALOG,
+      combinations: COURSE_COMBINATION_PRESETS,
+      counts: {
+        totalSubjects: ENRICHED_SUBJECT_CATALOG.length,
+        jambSubjects: JAMB_SUBJECT_COUNT,
+        waecSubjects: WAEC_SUBJECT_COUNT,
+        totalQuestions: ALL_CBT_QUESTIONS.length,
+      },
+      bank: safeBank,
+      customQuizzes,
+      recentAttempts,
+    });
+  });
+
+  // Study Mode endpoint: returns full syllabus notes, formulas, exam tips, and worked Q&A with solutions
+  router.get('/eduverse/study', optionalAuth, (req: AuthedRequest, res) => {
+    const subjectQuery = String(req.query?.subject || 'Use of English').trim();
+    const boardParam = String(req.query?.board || '').toUpperCase();
+    const board: ExamBoard | undefined = boardParam === 'JAMB' || boardParam === 'WAEC' ? boardParam : undefined;
+
+    const info = getSubjectByNameOrId(subjectQuery) || ENRICHED_SUBJECT_CATALOG[0];
+    let questions = ALL_CBT_QUESTIONS.filter((q) => q.subject === info.name);
+    if (board) {
+      const matched = questions.filter((q) => q.board === board || q.board === 'BOTH');
+      if (matched.length > 0) questions = matched;
+    }
+
+    res.json({
+      success: true,
+      subject: info,
+      questions,
+      note: 'Questions are curriculum-aligned past-exam-style practice items with step-by-step worked explanations.',
+    });
   });
 
   router.post('/eduverse/cbt/grade', optionalAuth, (req: AuthedRequest, res) => {
-    const examBoard = String(req.body?.examBoard || 'JAMB').trim();
+    const examBoard = String(req.body?.examBoard || 'JAMB').trim().toUpperCase();
     const answers = (req.body?.answers || {}) as Record<string, number>;
     const customQuizId = req.body?.customQuizId ? String(req.body.customQuizId) : null;
     const durationSec = Math.max(1, Number(req.body?.durationSec || 60));
 
-    let sourceQuestions: Array<{ id: string; subject: string; topic: string; question: string; options: string[]; correctIndex: number; explanation: string }> = [];
+    let sourceQuestions: Array<
+      Pick<CbtQuestion, 'id' | 'subject' | 'topic' | 'question' | 'options' | 'correctIndex' | 'explanation'> & {
+        workingSteps?: string[];
+        yearTag?: string;
+      }
+    > = [];
 
     if (customQuizId) {
       const quiz = db.prepare('SELECT * FROM eco_quizverse_quizzes WHERE id = ?').get(customQuizId) as
@@ -1184,10 +1100,14 @@ export function createEcosystemRouter() {
       if (!quiz) return res.status(404).json({ success: false, message: 'Custom quiz not found.' });
       sourceQuestions = JSON.parse(quiz.questions_json || '[]');
     } else {
+      const questionIds = Array.isArray(req.body?.questionIds) ? req.body.questionIds.map(String) : [];
       const selectedSubjects = Array.isArray(req.body?.subjects) ? req.body.subjects.map(String) : [];
-      sourceQuestions = selectedSubjects.length
-        ? CBT_QUESTION_BANK.filter((q) => selectedSubjects.includes(q.subject))
-        : CBT_QUESTION_BANK;
+      const board: ExamBoard | undefined = examBoard === 'JAMB' || examBoard === 'WAEC' ? examBoard : undefined;
+      sourceQuestions = getQuestionsForExam({
+        questionIds: questionIds.length ? questionIds : undefined,
+        subjects: selectedSubjects.length ? selectedSubjects : undefined,
+        board: questionIds.length ? undefined : board,
+      });
     }
 
     if (!sourceQuestions.length) {
@@ -1196,6 +1116,7 @@ export function createEcosystemRouter() {
 
     let correct = 0;
     const bySubject: Record<string, { correct: number; total: number }> = {};
+    const byTopic: Record<string, { subject: string; correct: number; total: number }> = {};
     const review = sourceQuestions.map((q) => {
       const picked = typeof answers[q.id] === 'number' ? answers[q.id] : -1;
       const isCorrect = picked === q.correctIndex;
@@ -1203,13 +1124,21 @@ export function createEcosystemRouter() {
       if (!bySubject[q.subject]) bySubject[q.subject] = { correct: 0, total: 0 };
       bySubject[q.subject].total += 1;
       if (isCorrect) bySubject[q.subject].correct += 1;
+      const topicKey = `${q.subject} · ${q.topic}`;
+      if (!byTopic[topicKey]) byTopic[topicKey] = { subject: q.subject, correct: 0, total: 0 };
+      byTopic[topicKey].total += 1;
+      if (isCorrect) byTopic[topicKey].correct += 1;
       return {
         id: q.id,
         subject: q.subject,
         topic: q.topic,
+        yearTag: q.yearTag || '',
+        question: q.question,
+        options: q.options,
         picked,
         correctIndex: q.correctIndex,
         isCorrect,
+        workingSteps: q.workingSteps || [],
         explanation: q.explanation,
       };
     });
@@ -1235,7 +1164,7 @@ export function createEcosystemRouter() {
       nowIso()
     );
 
-    res.json({ success: true, attemptId, score: correct, total: sourceQuestions.length, percentage, bySubject, review });
+    res.json({ success: true, attemptId, score: correct, total: sourceQuestions.length, percentage, bySubject, byTopic, review });
   });
 
   router.post('/eduverse/quizzes', requireAuth, (req: AuthedRequest, res) => {

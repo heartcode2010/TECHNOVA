@@ -842,11 +842,28 @@ export function createCommerceRouter() {
       enrolled = { id: eid };
     }
 
-    const questions = JSON.parse(offering.questions_json) as Array<{ id: string; correctIndex: number }>;
+    const questions = JSON.parse(offering.questions_json) as Array<{
+      id: string;
+      prompt: string;
+      options: string[];
+      correctIndex: number;
+      explanation?: string;
+    }>;
     let correct = 0;
-    for (const q of questions) {
-      if (Number(answers[q.id]) === q.correctIndex) correct += 1;
-    }
+    const review = questions.map((q) => {
+      const picked = typeof answers[q.id] === 'number' ? Number(answers[q.id]) : -1;
+      const isCorrect = picked === q.correctIndex;
+      if (isCorrect) correct += 1;
+      return {
+        id: q.id,
+        prompt: q.prompt,
+        options: q.options,
+        picked,
+        correctIndex: q.correctIndex,
+        isCorrect,
+        explanation: q.explanation || '',
+      };
+    });
     const score = questions.length > 0 ? Math.round((correct / questions.length) * 100) : 0;
     const passed = score >= offering.passing_score;
 
@@ -870,7 +887,7 @@ export function createCommerceRouter() {
       certificate = db.prepare('SELECT * FROM certificates WHERE id = ?').get(certId);
     }
 
-    return res.json({ success: true, score, passed, passingScore: offering.passing_score, certificate });
+    return res.json({ success: true, score, passed, passingScore: offering.passing_score, certificate, review });
   });
 
   // ================= ORGANIZATIONS & INSTITUTIONAL ACCOUNTS =================

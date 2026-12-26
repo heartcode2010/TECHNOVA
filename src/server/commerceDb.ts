@@ -514,112 +514,355 @@ export function seedCommerceDefaults() {
     );
   }
 
-  // Seed Education & Verifiable Assessments
-  const eduCount = (db.prepare('SELECT COUNT(*) as c FROM education_offerings').get() as { c: number }).c;
-  if (eduCount === 0) {
-    const insEdu = db.prepare(
-      `INSERT INTO education_offerings (id, title, kind, verse, description, price_ngn, passing_score, questions_json, active, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`
-    );
-    insEdu.run(
-      'edu-cyber-foundations',
-      'Nigerian Digital Defence & Anti-Fraud Foundations Assessment',
-      'cbt_pack',
-      'Cyber Academy',
-      'Timed assessment covering phishing recognition, bank alert fraud prevention, HTTP security headers, and account recovery. Passing (>= 67%) issues a verifiable TECHNOVA certificate record.',
-      0,
-      67,
-      JSON.stringify([
-        {
-          id: 'q1',
-          prompt: 'A customer shows an SMS credit alert on their phone at a busy shop. What is the safest way to confirm payment?',
-          options: [
-            'Release goods immediately if the SMS sender shows a bank name',
-            'Verify the settled balance directly inside your own official bank app or POS settlement log',
-            'Ask the customer to forward their SMS alert to WhatsApp',
-          ],
-          correctIndex: 1,
-        },
-        {
-          id: 'q2',
-          prompt: 'Which HTTP response header helps restrict which scripts and origins are allowed to execute in the browser to mitigate XSS?',
-          options: ['X-Powered-By', 'Content-Security-Policy', 'Server-Timing'],
-          correctIndex: 1,
-        },
-        {
-          id: 'q3',
-          prompt: 'Why should an authentication session cookie include HttpOnly and Secure flags?',
-          options: [
-            'To make the cookie readable by client-side JavaScript ads',
-            'To block JavaScript access via document.cookie and restrict transmission to HTTPS',
-            'To disable TLS certificate validation on local networks',
-          ],
-          correctIndex: 1,
-        },
-      ]),
-      now
-    );
-    insEdu.run(
-      'edu-appsec-bootcamp',
-      'Practical Web AppSec & Defensive Engineering Bootcamp Assessment',
-      'bootcamp',
-      'CyberVerse',
-      'Paid deep-dive defensive assessment covering SSRF mitigation, secret hygiene, cookie hardening, and API authorization.',
-      7500,
-      75,
-      JSON.stringify([
-        {
-          id: 'b1',
-          prompt: 'Before a backend fetches a user-supplied URL, what must SSRF protection reject?',
-          options: [
-            'All HTTPS URLs with paths',
-            'Loopback, link-local metadata (169.254.169.254), and RFC1918 private IPs after DNS resolution',
-            'Only URLs ending in .com',
-          ],
-          correctIndex: 1,
-        },
-        {
-          id: 'b2',
-          prompt: 'Where should live payment gateway secrets and Gemini API keys reside?',
-          options: [
-            'In server environment variables only, never in frontend Vite bundles',
-            'In localStorage so offline users can inspect them',
-            'Inside HTML meta tags',
-          ],
-          correctIndex: 0,
-        },
-      ]),
-      now
-    );
-    insEdu.run(
-      'edu-cbt-waec-prep',
-      'EduVerse + QuizVerse CBT Mastery Subscription Track',
-      'course',
-      'EduVerse / QuizVerse',
-      'Structured Nigerian exam-prep practice track with timed computer-based test simulations.',
-      2000,
-      70,
-      JSON.stringify([
-        {
-          id: 'c1',
-          prompt: 'Which protocol encrypts web traffic between a browser and server?',
-          options: ['FTP', 'HTTPS (TLS)', 'Telnet'],
-          correctIndex: 1,
-        },
-        {
-          id: 'c2',
-          prompt: 'What is the primary purpose of multi-factor authentication (MFA)?',
-          options: [
-            'Speeding up CSS rendering',
-            'Requiring a second independent verification factor beyond a password',
-            'Removing HTTPS certificates',
-          ],
-          correctIndex: 1,
-        },
-      ]),
-      now
-    );
-  }
+  // Seed / refresh default Education & Verifiable Assessments additively (preserves user enrollments & certificates)
+  const upsertEdu = db.prepare(
+    `INSERT INTO education_offerings (id, title, kind, verse, description, price_ngn, passing_score, questions_json, active, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+     ON CONFLICT(id) DO UPDATE SET
+       title = excluded.title,
+       description = excluded.description,
+       passing_score = excluded.passing_score,
+       questions_json = excluded.questions_json`
+  );
+
+  upsertEdu.run(
+    'edu-cyber-foundations',
+    'Nigerian Digital Defence & Anti-Fraud Foundations Assessment',
+    'cbt_pack',
+    'Cyber Academy',
+    'Comprehensive assessment covering phishing & SMS bank-alert fraud prevention, HTTP security headers, cookie hardening, MFA, safe payment verification, and account recovery. Passing (≥ 67%) issues a verifiable TECHNOVA certificate.',
+    0,
+    67,
+    JSON.stringify([
+      {
+        id: 'q1',
+        prompt: 'A customer shows an SMS credit alert on their phone at a busy shop. What is the safest way to confirm payment?',
+        options: [
+          'Release goods immediately if the SMS sender shows a bank name',
+          'Verify the settled balance directly inside your own official bank app or POS settlement log',
+          'Ask the customer to forward their SMS alert to WhatsApp',
+        ],
+        correctIndex: 1,
+        explanation: 'Fake alert apps spoof SMS sender names easily. Always confirm settled funds directly inside your own banking app or merchant dashboard.',
+      },
+      {
+        id: 'q2',
+        prompt: 'Which HTTP response header restricts which scripts and origins are allowed to execute in the browser to mitigate XSS?',
+        options: ['X-Powered-By', 'Content-Security-Policy', 'Server-Timing'],
+        correctIndex: 1,
+        explanation: 'Content-Security-Policy (CSP) defines trusted script, style, and resource origins to neutralize injected script execution.',
+      },
+      {
+        id: 'q3',
+        prompt: 'Why should an authentication session cookie include HttpOnly and Secure flags?',
+        options: [
+          'To make the cookie readable by client-side JavaScript ads',
+          'To block JavaScript access via document.cookie and restrict transmission to HTTPS',
+          'To disable TLS certificate validation on local networks',
+        ],
+        correctIndex: 1,
+        explanation: 'HttpOnly blocks XSS scripts from reading the session token via document.cookie; Secure ensures transmission strictly over TLS/HTTPS.',
+      },
+      {
+        id: 'q4',
+        prompt: 'A caller claiming to be your bank asks for the 6-digit OTP just sent to your phone to "block a fraudulent debit". What should you do?',
+        options: [
+          'Read the OTP aloud quickly so they can lock the account',
+          'Hang up immediately and contact your bank only via its official in-app support or verified number',
+          'Forward the OTP via SMS to their alternate number',
+        ],
+        correctIndex: 1,
+        explanation: 'Legitimate bank staff never request OTPs, PINs, or CVVs. Sharing an OTP hands attackers immediate control of your transfer or account.',
+      },
+      {
+        id: 'q5',
+        prompt: 'Which password practice provides the strongest protection against credential-stuffing attacks?',
+        options: [
+          'Reusing one complex password across email, banking, and social apps',
+          'Using a unique long passphrase per service stored in a reputable password manager plus MFA',
+          'Adding "2025!" to the end of your previous password',
+        ],
+        correctIndex: 1,
+        explanation: 'Unique passwords prevent one site’s breach from unlocking others, while MFA blocks stolen-password logins.',
+      },
+      {
+        id: 'q6',
+        prompt: 'What is the most reliable sign of a look-alike phishing URL targeting a payment platform?',
+        options: [
+          'The page displays a green padlock icon only',
+          'The registered domain name contains typos, extra hyphens, or unexpected TLDs instead of the official domain',
+          'The logo looks sharp and modern on mobile',
+        ],
+        correctIndex: 1,
+        explanation: 'HTTPS padlocks only encrypt traffic—phishers obtain free TLS certificates too. Always inspect the exact registered root domain.',
+      },
+    ]),
+    now
+  );
+
+  upsertEdu.run(
+    'edu-appsec-bootcamp',
+    'Practical Web AppSec & Defensive Engineering Bootcamp Assessment',
+    'bootcamp',
+    'CyberVerse',
+    'Deep-dive defensive engineering assessment covering SSRF mitigation, SQL injection parameterization, secret hygiene, CORS allowlists, cookie hardening, and object-level API authorization (IDOR).',
+    7500,
+    75,
+    JSON.stringify([
+      {
+        id: 'b1',
+        prompt: 'Before a backend fetches a user-supplied URL, what must SSRF protection reject?',
+        options: [
+          'All HTTPS URLs with paths',
+          'Loopback, link-local metadata (169.254.169.254), and RFC1918 private IPs after DNS resolution',
+          'Only URLs ending in .com',
+        ],
+        correctIndex: 1,
+        explanation: 'Resolving DNS first and rejecting private, loopback, and cloud-metadata IP ranges prevents internal network pivoting and credential theft.',
+      },
+      {
+        id: 'b2',
+        prompt: 'Where should live payment gateway secrets and Gemini API keys reside?',
+        options: [
+          'In server environment variables only, never in frontend Vite bundles',
+          'In localStorage so offline users can inspect them',
+          'Inside HTML meta tags',
+        ],
+        correctIndex: 0,
+        explanation: 'Browser bundles are publicly readable. Keep private credentials strictly server-side behind authenticated proxy routes.',
+      },
+      {
+        id: 'b3',
+        prompt: 'Which pattern reliably eliminates SQL Injection in Node.js database queries?',
+        options: [
+          'String concatenation after trimming whitespace',
+          'Parameterized prepared statements with bound placeholder parameters (?)',
+          'Hiding the SQL table name inside a frontend constant',
+        ],
+        correctIndex: 1,
+        explanation: 'Bound parameters strictly separate SQL query syntax from user-supplied values so inputs can never alter query logic.',
+      },
+      {
+        id: 'b4',
+        prompt: 'Why is combining Access-Control-Allow-Origin: * (or arbitrary reflected origins) with Allow-Credentials: true dangerous?',
+        options: [
+          'It slows down CSS grid rendering',
+          'It enables malicious third-party websites to read authenticated API responses from a victim’s browser',
+          'It blocks mobile browsers from loading images',
+        ],
+        correctIndex: 1,
+        explanation: 'Only explicitly allowlisted HTTPS origins should ever receive credentialed CORS responses.',
+      },
+      {
+        id: 'b5',
+        prompt: 'An authenticated user modifies `/api/orders/1042` to `/api/orders/1041` and views another customer’s receipt. What flaw is this?',
+        options: ['Cross-Site Scripting (XSS)', 'Broken Object-Level Authorization (IDOR)', 'Clickjacking'],
+        correctIndex: 1,
+        explanation: 'Every object route must enforce server-side ownership checks (`WHERE id = ? AND user_id = ?`) in addition to login checks.',
+      },
+      {
+        id: 'b6',
+        prompt: 'Which header prevents browsers from MIME-sniffing a user-uploaded text file into executable JavaScript?',
+        options: ['X-Content-Type-Options: nosniff', 'Accept-Language: en-NG', 'Keep-Alive: timeout=5'],
+        correctIndex: 0,
+        explanation: 'X-Content-Type-Options: nosniff forces browsers to strictly honour the declared Content-Type header.',
+      },
+    ]),
+    now
+  );
+
+  upsertEdu.run(
+    'edu-cbt-waec-prep',
+    'EduVerse Complete JAMB & WAEC Readiness Track',
+    'course',
+    'EduVerse / QuizVerse',
+    'Structured readiness certification covering all 25 official JAMB UTME subjects and 44 WAEC WASSCE subjects (Core, Sciences, Arts, Business & Trade) with exam strategy, syllabus mastery, and cross-subject speed checks.',
+    2000,
+    70,
+    JSON.stringify([
+      {
+        id: 'c1',
+        prompt: 'In Use of English concord: "Neither the teacher nor the students ______ informed about the sudden timetable change."',
+        options: ['was', 'were', 'is'],
+        correctIndex: 1,
+        explanation: 'With "neither ... nor", the verb agrees with the nearer noun phrase ("the students" — plural), so "were" is correct.',
+      },
+      {
+        id: 'c2',
+        prompt: 'In Mathematics, if 2^(x + 1) = 32, what is the value of x?',
+        options: ['3', '4', '5'],
+        correctIndex: 1,
+        explanation: '32 = 2⁵, so x + 1 = 5 ⇒ x = 4.',
+      },
+      {
+        id: 'c3',
+        prompt: 'In Physics, which wave property remains constant when light refracts from air into glass?',
+        options: ['Wavelength', 'Frequency', 'Speed'],
+        correctIndex: 1,
+        explanation: 'Frequency depends solely on the source and stays constant during refraction.',
+      },
+      {
+        id: 'c4',
+        prompt: 'In Chemistry, what is the pH of a 0.01 mol/dm³ HCl solution?',
+        options: ['1', '2', '12'],
+        correctIndex: 1,
+        explanation: '0.01 M = 10⁻² M H⁺, so pH = −log₁₀(10⁻²) = 2.',
+      },
+      {
+        id: 'c5',
+        prompt: 'In Economics, a tax whose percentage rate rises as the taxpayer’s income increases is called:',
+        options: ['Regressive tax', 'Proportional tax', 'Progressive tax'],
+        correctIndex: 2,
+        explanation: 'Progressive taxation applies higher marginal rates to higher income brackets.',
+      },
+      {
+        id: 'c6',
+        prompt: 'In Computer Studies, which protocol encrypts web traffic between a browser and server?',
+        options: ['FTP', 'HTTPS (TLS)', 'Telnet'],
+        correctIndex: 1,
+        explanation: 'HTTPS layers HTTP over TLS for confidentiality, integrity, and server identity verification.',
+      },
+    ]),
+    now
+  );
+
+  upsertEdu.run(
+    'edu-fullstack-web',
+    'Full-Stack TypeScript, React & REST API Engineering Track',
+    'course',
+    'TechLabs / DevForge',
+    'Free engineering certification testing HTTP semantics, React state architecture, RESTful status codes, database indexing, and production deployment hygiene.',
+    0,
+    67,
+    JSON.stringify([
+      {
+        id: 'fs1',
+        prompt: 'Which HTTP status code properly indicates that a client request succeeded and created a new server resource?',
+        options: ['200 OK', '201 Created', '404 Not Found'],
+        correctIndex: 1,
+        explanation: '201 Created communicates successful creation (commonly paired with POST requests).',
+      },
+      {
+        id: 'fs2',
+        prompt: 'Why should React list items use stable unique IDs rather than array indices as the `key` prop when rows can reorder?',
+        options: [
+          'Array indices cause TypeScript compilation failures',
+          'Stable IDs prevent React from mismatching component state and DOM nodes during insertions or deletions',
+          'Keys are only needed for CSS styling',
+        ],
+        correctIndex: 1,
+        explanation: 'Stable unique keys let React reconcile list changes accurately without corrupting input/focus state.',
+      },
+      {
+        id: 'fs3',
+        prompt: 'What is the main benefit of adding an index on a frequently queried SQL column like `user_id`?',
+        options: [
+          'It encrypts the database file automatically',
+          'It speeds up read lookups (`WHERE user_id = ?`) without full table scans',
+          'It removes the need for backups',
+        ],
+        correctIndex: 1,
+        explanation: 'B-tree indexes reduce lookup complexity dramatically for filtered queries and joins.',
+      },
+      {
+        id: 'fs4',
+        prompt: 'Which HTTP method is designed to be idempotent for replacing or updating an existing resource cleanly?',
+        options: ['POST', 'PUT', 'CONNECT'],
+        correctIndex: 1,
+        explanation: 'Repeating an identical PUT request yields the same resulting resource state.',
+      },
+      {
+        id: 'fs5',
+        prompt: 'In TypeScript, what advantage does `strict: true` provide during builds?',
+        options: [
+          'It catches null/undefined bugs, implicit any types, and unsafe mismatches at compile time',
+          'It shrinks PNG images automatically',
+          'It replaces unit tests completely',
+        ],
+        correctIndex: 0,
+        explanation: 'Strict mode eliminates entire classes of runtime TypeErrors before code ships.',
+      },
+      {
+        id: 'fs6',
+        prompt: 'When self-hosting a Node.js + SQLite web app in Docker, why must `/app/data` be mounted as a persistent volume?',
+        options: [
+          'To make fonts load faster',
+          'To prevent container rebuilds or restarts from wiping the SQLite database file',
+          'To bypass HTTPS requirements',
+        ],
+        correctIndex: 1,
+        explanation: 'Container filesystems are ephemeral; mounting `/app/data` ensures database persistence across upgrades.',
+      },
+    ]),
+    now
+  );
+
+  upsertEdu.run(
+    'edu-sme-digital-ops',
+    'Nigerian SME Digital Operations, Pricing & Consumer Trust Track',
+    'cbt_pack',
+    'Business Launchpad',
+    'Practical business literacy track covering CAC registration basics, Naira gross margin vs markup, invoice hygiene, FCCPC consumer rights, and scam-resistant merchant operations.',
+    0,
+    67,
+    JSON.stringify([
+      {
+        id: 'sm1',
+        prompt: 'A product costs ₦8,000 to source and sells for ₦10,000. What is the gross PROFIT MARGIN percentage?',
+        options: ['20%', '25%', '80%'],
+        correctIndex: 0,
+        explanation: 'Margin = Profit / Selling Price = 2,000 / 10,000 = 20%. (Markup on cost is 2,000 / 8,000 = 25%.)',
+      },
+      {
+        id: 'sm2',
+        prompt: 'Which official Nigerian portal handles Business Name and Limited Liability Company (LLC) registration?',
+        options: ['pre.cac.gov.ng', 'social-media-agent.ng', 'whatsapp-cac-fast.com'],
+        correctIndex: 0,
+        explanation: 'Always register directly via the official Corporate Affairs Commission portal (pre.cac.gov.ng) and keep your Status Report safe.',
+      },
+      {
+        id: 'sm3',
+        prompt: 'Which practice keeps SME bookkeeping audit-ready for loans, grants, and tax filing?',
+        options: [
+          'Mixing personal spending and shop cash inside one unregistered account',
+          'Separating business bank accounts, issuing numbered invoices, and logging daily expenses',
+          'Deleting bank alerts every Friday',
+        ],
+        correctIndex: 1,
+        explanation: 'Clear separation of business and personal cashflow makes profitability transparent and verifiable.',
+      },
+      {
+        id: 'sm4',
+        prompt: 'Under basic bookkeeping, Working Capital equals:',
+        options: [
+          'Current Assets minus Current Liabilities',
+          'Total Sales plus Rent',
+          'Fixed Assets minus Depreciation only',
+        ],
+        correctIndex: 0,
+        explanation: 'Positive working capital ensures the business can meet short-term supplier and payroll obligations.',
+      },
+      {
+        id: 'sm5',
+        prompt: 'Which federal commission protects Nigerian consumers against deceptive pricing, defective goods, and abusive digital lending?',
+        options: ['FCCPC', 'WAEC', 'FRSC'],
+        correctIndex: 0,
+        explanation: 'The Federal Competition and Consumer Protection Commission (FCCPC) enforces fair trade and consumer rights.',
+      },
+      {
+        id: 'sm6',
+        prompt: 'A vendor demands an upfront transfer to a personal account before providing a verifiable CAC number, invoice, or shop address. Best action:',
+        options: [
+          'Send half the money immediately to lock the deal',
+          'Pause, verify vendor identity independently, and use traceable milestone/escrow terms',
+          'Share your bank card PIN to verify seriousness',
+        ],
+        correctIndex: 1,
+        explanation: 'Unverified upfront transfers to personal accounts are the #1 source of B2B and marketplace fraud.',
+      },
+    ]),
+    now
+  );
 }
 
 seedCommerceDefaults();
