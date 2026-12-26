@@ -1,0 +1,6 @@
+{
+  "name": "TECHNOVA",
+  "description": "Nigeria-first digital problem-solving ecosystem integrating the protected HEARTCODE Vulnerability Scanner, Cyber Academy, and TECHNOVA One Wave 1 modules.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

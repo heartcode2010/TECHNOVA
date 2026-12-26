@@ -1,0 +1,36 @@
+{
+  "appName": "TECHNOVA",
+  "bundleId": "ng.technova.one",
+  "androidPackage": "ng.technova.one",
+  "versionName": "1.0.0",
+  "versionCode": 1,
+  "minimumAndroidSdk": 24,
+  "minimumIosVersion": "15.0",
+  "distributionChannels": {
+    "pwa": {
+      "status": "live",
+      "manifest": "/manifest.webmanifest",
+      "installMethod": "In-app install prompt or browser Add to Home Screen"
+    },
+    "googlePlay": {
+      "status": "pending_store_submission",
+      "url": null,
+      "note": "Google Play listing will appear here after signed AAB verification and Play Console approval."
+    },
+    "appleAppStore": {
+      "status": "pending_store_submission",
+      "url": null,
+      "note": "App Store listing will appear here after iOS distribution build review."
+    },
+    "directAndroidApk": {
+      "status": "not_yet_built",
+      "note": "Direct signed APK is only distributed after generating and verifying a signed Android release binary."
+    }
+  },
+  "permissionsDisclosure": [
+    "Internet access for ScamShield checks, Vulnerability Scanner requests, AI Tutor, and synchronized account entitlements",
+    "Local browser storage for offline draft resilience and UI preferences",
+    "Optional vibration hardware access for touch haptics"
+  ],
+  "privacySummary": "TECHNOVA never collects banking PINs, BVN, card CVV codes, or wallet seed phrases. Financial entitlements and manual payment confirmations are stored server-side."
+}
